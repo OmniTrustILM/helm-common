@@ -1,0 +1,91 @@
+global:
+  image:
+    registry: ""
+    repository: ""
+    pullSecrets: []
+  database:
+    type: ""
+    host: ""
+    port: ""
+    name: ""
+    username: ""
+    password: ""
+    pgBouncer:
+      enabled: false
+      host: pgbouncer
+      port: 6432
+  volumes:
+    ephemeral:
+      type: ""
+      sizeLimit: ""
+      storageClassName: ""
+      custom: {}
+  persistence:
+    size: ""
+    accessModes: []
+    storageClassName: ""
+    selector: {}
+  trusted:
+    certificates: "global-ca"
+  additionalPorts: []
+  additionalEnv:
+    configMaps: []
+    secrets: []
+
+image:
+  registry: registry.example.com
+  repository: project
+  name: app
+  tag: 1.2.3
+  digest: ""
+  pullSecrets: []
+
+sidecar:
+  image:
+    pullSecrets: []
+
+database:
+  type: postgresql
+  host: db.example.com
+  port: 5432
+  name: appdb
+  username: app-user
+  password: example
+
+volumes:
+  ephemeral:
+    type: memory
+    sizeLimit: 1Mi
+    storageClassName: ""
+    custom: {}
+
+persistence:
+  size: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ""
+  selector: {}
+
+trusted:
+  certificates: "local-ca"
+
+additionalPorts: []
+additionalEnv:
+  configMaps: []
+  secrets: []
+
+greeting: "hello {{ .Release.Name }}"
+greetingScope: {}
+scopedLabels: {}
+structure:
+  plain: text
+  templated: "{{ .Release.Name }}"
+labelSets:
+  - app: first
+    cleared: first
+    filled: ""
+    release: "{{ .Release.Name }}"
+  - app: second
+    tier: backend
+    filled: second
+    cleared: ""

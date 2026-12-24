@@ -1,0 +1,22 @@
+suite: persistence
+templates:
+  - templates/persistence.yaml
+release:
+  name: demo
+tests:
+  - it: uses the chart values when the global values are empty
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: prefers the global values
+    set:
+      global.persistence:
+        size: 5Gi
+        accessModes: [ReadWriteMany, ReadOnlyMany]
+        storageClassName: fast
+        selector:
+          matchLabels:
+            disk: ssd
+    asserts:
+      - matchSnapshot:
+          path: data

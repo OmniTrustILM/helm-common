@@ -1,0 +1,25 @@
+suite: customizations
+templates:
+  - templates/customizations.yaml
+release:
+  name: demo
+tests:
+  - it: renders nothing without parts
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: renders the global and the chart parts, with templates inside them
+    set:
+      global.additionalPorts:
+        - name: "{{ .Release.Name }}-metrics"
+          containerPort: 9090
+      additionalPorts:
+        - name: debug
+          containerPort: 5005
+      global.additionalEnv.configMaps: [global-config]
+      additionalEnv.configMaps: [config-a, config-b]
+      global.additionalEnv.secrets: [global-secret]
+      additionalEnv.secrets: [secret-a]
+    asserts:
+      - matchSnapshot:
+          path: data

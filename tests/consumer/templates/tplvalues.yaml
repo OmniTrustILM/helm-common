@@ -1,0 +1,13 @@
+{{- /* The brackets keep the whitespace around a result, which helm-unittest strips from a snapshot. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tplvalues
+data:
+  render: {{ printf "[%s]" (include "chart-lib.tplvalues.render" (dict "value" .Values.greeting "context" $)) | quote }}
+  renderWithScope: {{ printf "[%s]" (include "chart-lib.tplvalues.render" (dict "value" .Values.greeting "context" $ "scope" .Values.greetingScope)) | quote }}
+  renderStructure: {{ printf "[%s]" (include "chart-lib.tplvalues.render" (dict "value" .Values.structure "context" $)) | quote }}
+  merge: {{ printf "[%s]" (include "chart-lib.tplvalues.merge" (dict "values" .Values.labelSets "context" $)) | quote }}
+  mergeWithScope: {{ printf "[%s]" (include "chart-lib.tplvalues.merge" (dict "values" (list .Values.scopedLabels) "context" $ "scope" .Values.greetingScope)) | quote }}
+  mergeOverwriteWithScope: {{ printf "[%s]" (include "chart-lib.tplvalues.merge-overwrite" (dict "values" (list .Values.scopedLabels) "context" $ "scope" .Values.greetingScope)) | quote }}
+  mergeOverwrite: {{ printf "[%s]" (include "chart-lib.tplvalues.merge-overwrite" (dict "values" .Values.labelSets "context" $)) | quote }}

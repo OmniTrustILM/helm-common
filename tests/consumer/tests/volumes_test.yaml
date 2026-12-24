@@ -1,0 +1,45 @@
+suite: volumes
+templates:
+  - templates/volumes.yaml
+release:
+  name: demo
+tests:
+  - it: renders a memory volume
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: renders a storage volume without a storage class
+    set:
+      volumes.ephemeral.type: storage
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: prefers the global storage volume
+    set:
+      global.volumes.ephemeral.type: storage
+      global.volumes.ephemeral.sizeLimit: 10Mi
+      global.volumes.ephemeral.storageClassName: fast
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: renders a custom volume
+    set:
+      volumes.ephemeral.type: custom
+      volumes.ephemeral.custom:
+        hostPath:
+          path: /tmp/app
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: renders nothing for a custom volume without a definition
+    set:
+      volumes.ephemeral.type: custom
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: fails on an unknown type
+    set:
+      volumes.ephemeral.type: unknown
+    asserts:
+      - failedTemplate:
+          errorMessage: Unrecognized type of the ephemeral volume

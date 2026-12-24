@@ -1,0 +1,63 @@
+renders a template within a scope:
+  1: |
+    merge: |-
+      [app: first
+      cleared: first
+      filled: second
+      release: demo
+      tier: backend]
+    mergeOverwrite: |-
+      [app: second
+      cleared: ""
+      filled: second
+      release: demo
+      tier: backend]
+    mergeOverwriteWithScope: '[app: scoped]'
+    mergeWithScope: '[app: scoped]'
+    render: '[hello ]'
+    renderStructure: |-
+      [plain: text
+      templated: 'demo']
+    renderWithScope: '[hello scoped]'
+renders templates in a string and in a structure, and merges the label sets:
+  1: |
+    merge: |-
+      [app: first
+      cleared: first
+      filled: second
+      release: demo
+      tier: backend]
+    mergeOverwrite: |-
+      [app: second
+      cleared: ""
+      filled: second
+      release: demo
+      tier: backend]
+    mergeOverwriteWithScope: '[{}]'
+    mergeWithScope: '[{}]'
+    render: '[hello demo]'
+    renderStructure: |-
+      [plain: text
+      templated: 'demo']
+    renderWithScope: '[hello demo]'
+returns a value without a template unchanged:
+  1: |
+    merge: |-
+      [app: first
+      cleared: first
+      filled: second
+      release: demo
+      tier: backend]
+    mergeOverwrite: |-
+      [app: second
+      cleared: ""
+      filled: second
+      release: demo
+      tier: backend]
+    mergeOverwriteWithScope: '[{}]'
+    mergeWithScope: '[{}]'
+    render: '[plain text]'
+    renderStructure: |-
+      [plain: text
+      templated: 'demo']
+    renderWithScope: '[plain text]'

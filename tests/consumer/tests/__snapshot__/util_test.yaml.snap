@@ -1,0 +1,60 @@
+connects through PgBouncer when it is enabled:
+  1: |
+    jdbcSocketTimeoutConnection: '[]'
+    jdbcSocketTimeoutMigration: '[]'
+    jdbcUrl: '[jdbc:postgresql://pgbouncer:6432/appdb?characterEncoding=UTF-8]'
+    merge: |-
+      [added: demo
+      kept: base
+      replaced: override]
+    netUrl: '[Host=pgbouncer;Port=6432;Username=app-user;Password=example;Database=appdb;Pooling=true]'
+prefers the global database:
+  1: |
+    jdbcSocketTimeoutConnection: '[]'
+    jdbcSocketTimeoutMigration: '[]'
+    jdbcUrl: '[jdbc:postgresql://global-db.example.com:5433/globaldb?characterEncoding=UTF-8]'
+    merge: |-
+      [added: demo
+      kept: base
+      replaced: override]
+    netUrl: '[Host=global-db.example.com;Port=5433;Username=global-user;Password=global-example;Database=globaldb;Pooling=true]'
+prefers the global socket timeout:
+  1: |
+    jdbcSocketTimeoutConnection: '[&socketTimeout=86400]'
+    jdbcSocketTimeoutMigration: '[&logServerErrorDetail=false&socketTimeout=0]'
+    jdbcUrl: '[jdbc:postgresql://db.example.com:5432/appdb?characterEncoding=UTF-8]'
+    merge: |-
+      [added: demo
+      kept: base
+      replaced: override]
+    netUrl: '[Host=db.example.com;Port=5432;Username=app-user;Password=example;Database=appdb;Pooling=true]'
+renders no connection string for another database type:
+  1: |
+    jdbcSocketTimeoutConnection: '[]'
+    jdbcSocketTimeoutMigration: '[]'
+    jdbcUrl: '[]'
+    merge: |-
+      [added: demo
+      kept: base
+      replaced: override]
+    netUrl: '[]'
+renders the socket timeout of the chart:
+  1: |
+    jdbcSocketTimeoutConnection: '[&socketTimeout=60]'
+    jdbcSocketTimeoutMigration: '[&logServerErrorDetail=false&socketTimeout=0]'
+    jdbcUrl: '[jdbc:postgresql://db.example.com:5432/appdb?characterEncoding=UTF-8]'
+    merge: |-
+      [added: demo
+      kept: base
+      replaced: override]
+    netUrl: '[Host=db.example.com;Port=5432;Username=app-user;Password=example;Database=appdb;Pooling=true]'
+uses the chart database, without a socket timeout:
+  1: |
+    jdbcSocketTimeoutConnection: '[]'
+    jdbcSocketTimeoutMigration: '[]'
+    jdbcUrl: '[jdbc:postgresql://db.example.com:5432/appdb?characterEncoding=UTF-8]'
+    merge: |-
+      [added: demo
+      kept: base
+      replaced: override]
+    netUrl: '[Host=db.example.com;Port=5432;Username=app-user;Password=example;Database=appdb;Pooling=true]'

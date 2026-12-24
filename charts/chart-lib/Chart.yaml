@@ -1,0 +1,18 @@
+annotations:
+  category: trustLifecycleManagement
+apiVersion: v2
+name: chart-lib
+description: Library chart with the helpers shared by the ILM charts
+home: https://github.com/OmniTrustILM/helm-common
+icon: https://raw.githubusercontent.com/OmniTrustILM/ilm/main/icon/ot-icon-color.svg
+keywords:
+  - ilm
+  - library
+maintainers:
+  - name: OmniTrustILM
+    email: ilm@omnitrust.com
+    url: https://github.com/OmniTrustILM/helm-common
+type: library
+sources:
+  - https://github.com/OmniTrustILM/helm-common
+version: 2.0.0-develop

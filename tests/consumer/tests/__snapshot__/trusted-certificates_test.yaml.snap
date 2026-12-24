@@ -1,0 +1,44 @@
+renders the global and the local secret:
+  1: |
+    global: |-
+      [apiVersion: v1
+      kind: Secret
+      metadata:
+        name: trusted-certificates
+      type: Opaque
+      data:
+        ca.crt: Z2xvYmFsLWNh]
+    local: |-
+      [apiVersion: v1
+      data:
+        ca.crt: bG9jYWwtY2E=
+      kind: Secret
+      metadata:
+        labels:
+          app: consumer
+        name: trusted-certificates-consumer
+      type: Opaque]
+    localTpl: |-
+      [apiVersion: v1
+      kind: Secret
+      metadata:
+        name: trusted-certificates-consumer
+      type: Opaque
+      data: {}]
+    secret: |-
+      [apiVersion: v1
+      data:
+        ca.crt: bG9jYWwtY2E=
+      kind: Secret
+      metadata:
+        labels:
+          app: consumer
+        name: trusted-certificates
+      type: Opaque]
+    secretTpl: |-
+      [apiVersion: v1
+      kind: Secret
+      metadata:
+        name: trusted-certificates
+      type: Opaque
+      data: {}]

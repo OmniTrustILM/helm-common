@@ -1,0 +1,39 @@
+prefers the global storage volume:
+  1: |
+    ephemeral: |-
+      [
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ "ReadWriteOnce" ]
+            storageClassName: "fast"
+            resources:
+              requests:
+                storage: "10Mi"]
+renders a custom volume:
+  1: |
+    ephemeral: |-
+      [
+      hostPath:
+        path: /tmp/app]
+renders a memory volume:
+  1: |
+    ephemeral: |-
+      [
+      emptyDir:
+        medium: "Memory"
+        sizeLimit: "1Mi"]
+renders a storage volume without a storage class:
+  1: |
+    ephemeral: |-
+      [
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ "ReadWriteOnce" ]
+            resources:
+              requests:
+                storage: "1Mi"]
+renders nothing for a custom volume without a definition:
+  1: |
+    ephemeral: '[]'

@@ -1,0 +1,11 @@
+{{- /* The brackets keep the whitespace around a result, which helm-unittest strips from a snapshot. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trusted-certificates
+data:
+  secret: {{ printf "[%s]" (include "chart-lib.trusted.certificates.secret" (list . "consumer.trusted.certificates.override")) | quote }}
+  secretTpl: {{ printf "[%s]" (include "chart-lib.trusted.certificates.secret.tpl" .) | quote }}
+  local: {{ printf "[%s]" (include "chart-lib.trusted.certificates.secret.local" (list . "consumer.trusted.certificates.override")) | quote }}
+  localTpl: {{ printf "[%s]" (include "chart-lib.trusted.certificates.secret.local.tpl" .) | quote }}
+  global: {{ printf "[%s]" (include "chart-lib.trusted.certificates.secret.global" .) | quote }}

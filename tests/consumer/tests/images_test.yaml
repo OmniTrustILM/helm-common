@@ -1,0 +1,27 @@
+suite: images
+templates:
+  - templates/images.yaml
+release:
+  name: demo
+tests:
+  - it: uses the image values when the global values are empty
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: prefers the global registry and repository, and collects every pull secret
+    set:
+      global.image.registry: mirror.example.com
+      global.image.repository: mirrored
+      global.image.pullSecrets: [global-cred]
+      image.pullSecrets: [app-cred]
+      sidecar.image.pullSecrets: [sidecar-cred]
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: uses the digest instead of the tag, and leaves out an empty repository
+    set:
+      image.repository: ""
+      image.digest: sha256:0123456789abcdef
+    asserts:
+      - matchSnapshot:
+          path: data

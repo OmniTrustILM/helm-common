@@ -1,0 +1,58 @@
+suite: util
+templates:
+  - templates/util.yaml
+release:
+  name: demo
+tests:
+  - it: uses the chart database, without a socket timeout
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: prefers the global database
+    set:
+      global.database.type: postgresql
+      global.database.host: global-db.example.com
+      global.database.port: 5433
+      global.database.name: globaldb
+      global.database.username: global-user
+      global.database.password: global-example
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: connects through PgBouncer when it is enabled
+    set:
+      global.database.pgBouncer.enabled: true
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: renders the socket timeout of the chart
+    set:
+      database.socketTimeoutSeconds: 60
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: prefers the global socket timeout
+    set:
+      global.database.socketTimeoutSeconds: 86400
+      database.socketTimeoutSeconds: 60
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: renders no connection string for another database type
+    set:
+      database.type: other
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: fails when the socket timeout is too long
+    set:
+      database.socketTimeoutSeconds: 86401
+    asserts:
+      - failedTemplate:
+          errorMessage: "database.socketTimeoutSeconds must be an integer from 1 to 86400, got: 86401"
+  - it: fails when the socket timeout is not a positive integer
+    set:
+      database.socketTimeoutSeconds: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "database.socketTimeoutSeconds must be an integer from 1 to 86400, got: 0"

@@ -1,0 +1,44 @@
+name: Check PR
+
+on:
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: check-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+
+      - name: Install helm-unittest
+        # Helm 4 verifies plugin signatures by default, and a plugin installed from git has none.
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version v1.2.1 --verify=false
+
+      - name: Test the helpers
+        run: |
+          helm dependency update tests/consumer
+          helm unittest --strict tests/consumer
+
+      - name: Check that every snapshot is committed
+        # helm-unittest writes a missing snapshot and passes.
+        run: |
+          changes=$(git status --porcelain tests)
+          if [[ -n "$changes" ]]; then
+            echo "::error::The tests wrote snapshots that are not committed"
+            echo "$changes"
+            exit 1
+          fi
