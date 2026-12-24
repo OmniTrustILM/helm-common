@@ -1,0 +1,10 @@
+{{- /* The brackets keep the whitespace around a result, which helm-unittest strips from a snapshot. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: images
+data:
+  image: {{ printf "[%s]" (include "chart-lib.images.image" (dict "image" .Values.image "global" .Values.global)) | quote }}
+  imageWithoutGlobal: {{ printf "[%s]" (include "chart-lib.images.image" (dict "image" .Values.image)) | quote }}
+  pullSecretsWithoutGlobal: {{ printf "[%s]" (include "chart-lib.images.pullSecrets" (dict "images" (list .Values.image))) | quote }}
+  pullSecrets: {{ printf "[%s]" (include "chart-lib.images.pullSecrets" (dict "images" (list .Values.image .Values.sidecar.image) "global" .Values.global)) | quote }}

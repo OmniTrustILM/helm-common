@@ -1,0 +1,16 @@
+suite: trusted-certificates
+templates:
+  - templates/trusted-certificates.yaml
+release:
+  name: demo
+tests:
+  - it: renders the global and the local secret
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: fails without the global certificates
+    set:
+      global.trusted.certificates: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "List of trusted certificates is required: .Values.global.trusted.certificates!"

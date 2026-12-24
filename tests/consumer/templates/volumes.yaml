@@ -1,0 +1,7 @@
+{{- /* The brackets keep the whitespace around a result, which helm-unittest strips from a snapshot. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: volumes
+data:
+  ephemeral: {{ printf "[%s]" (include "chart-lib.volumes.ephemeral" (dict "volumes" .Values.volumes "global" .Values.global.volumes)) | quote }}

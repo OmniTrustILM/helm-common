@@ -1,0 +1,26 @@
+suite: tplvalues
+templates:
+  - templates/tplvalues.yaml
+release:
+  name: demo
+tests:
+  - it: renders templates in a string and in a structure, and merges the label sets
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: renders a template within a scope
+    set:
+      greeting: "hello {{ .name }}"
+      greetingScope:
+        name: scoped
+      scopedLabels:
+        app: "{{ .name }}"
+    asserts:
+      - matchSnapshot:
+          path: data
+  - it: returns a value without a template unchanged
+    set:
+      greeting: plain text
+    asserts:
+      - matchSnapshot:
+          path: data

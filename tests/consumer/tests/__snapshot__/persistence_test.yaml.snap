@@ -1,0 +1,21 @@
+prefers the global values:
+  1: |
+    spec: |-
+      [accessModes:
+        - "ReadWriteMany"
+        - "ReadOnlyMany"
+      resources:
+        requests:
+          storage: "5Gi"
+      storageClassName: fast
+      selector:
+          matchLabels:
+            disk: ssd]
+uses the chart values when the global values are empty:
+  1: |
+    spec: |-
+      [accessModes:
+        - "ReadWriteOnce"
+      resources:
+        requests:
+          storage: "1Gi"]

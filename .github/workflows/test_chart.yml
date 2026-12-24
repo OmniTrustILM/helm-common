@@ -1,0 +1,17 @@
+name: Test Chart
+
+on:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    uses: OmniTrustILM/.github/.github/workflows/charts-test.yml@main
+    with:
+      chart-dirs: charts
+      # A library chart cannot be installed.
+      install: false

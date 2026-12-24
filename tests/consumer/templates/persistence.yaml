@@ -1,0 +1,7 @@
+{{- /* The brackets keep the whitespace around a result, which helm-unittest strips from a snapshot. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: persistence
+data:
+  spec: {{ printf "[%s]" (include "chart-lib.persistence.spec.template" .) | quote }}

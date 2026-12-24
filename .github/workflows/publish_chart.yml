@@ -1,0 +1,46 @@
+name: Publish Chart
+
+on:
+  push:
+    paths:
+      - 'charts/**'
+    branches: [ main ]
+    tags:
+      - '*'
+
+# One publisher at a time per ref; runs on different refs do not replace each other, so a
+# release tag is not dropped by a later push to main.
+concurrency:
+  group: publish-chart-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check-tag:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare the tag with the chart version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(yq ".version" < charts/chart-lib/Chart.yaml)
+          if [[ "$GITHUB_REF_NAME" != "$version" ]]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match the chart version '$version'"
+            exit 1
+          fi
+
+  publish:
+    needs: check-tag
+    uses: OmniTrustILM/.github/.github/workflows/charts-publish.yml@main
+    with:
+      chart-dirs: charts
+    secrets:
+      HELM_USERNAME: ${{ secrets.CONTAINER_REGISTRY_USERNAME }}
+      HELM_PASSWORD: ${{ secrets.CONTAINER_REGISTRY_PASSWORD }}
+      COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}

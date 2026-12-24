@@ -1,0 +1,11 @@
+{{- /* The brackets keep the whitespace around a result, which helm-unittest strips from a snapshot. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: util
+data:
+  merge: {{ printf "[%s]" (include "chart-lib.util.merge" (list . "consumer.util.override" "consumer.util.base")) | quote }}
+  jdbcUrl: {{ printf "[%s]" (include "chart-lib.util.format.jdbcUrl" (list . "?characterEncoding=UTF-8")) | quote }}
+  jdbcSocketTimeoutConnection: {{ printf "[%s]" (include "chart-lib.util.format.jdbcSocketTimeout" (list . "connection")) | quote }}
+  jdbcSocketTimeoutMigration: {{ printf "[%s]" (include "chart-lib.util.format.jdbcSocketTimeout" (list . "migration")) | quote }}
+  netUrl: {{ printf "[%s]" (include "chart-lib.util.format.netUrl" (list .)) | quote }}
