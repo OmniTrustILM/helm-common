@@ -8,6 +8,7 @@ connects through PgBouncer when it is enabled:
       kept: base
       replaced: override]
     netUrl: '[Host=pgbouncer;Port=6432;Username=app-user;Password=example;Database=appdb;Pooling=true]'
+    replicaCount: '[1]'
 prefers the global database:
   1: |
     jdbcSocketTimeoutConnection: '[]'
@@ -18,6 +19,7 @@ prefers the global database:
       kept: base
       replaced: override]
     netUrl: '[Host=global-db.example.com;Port=5433;Username=global-user;Password=global-example;Database=globaldb;Pooling=true]'
+    replicaCount: '[1]'
 prefers the global socket timeout:
   1: |
     jdbcSocketTimeoutConnection: '[&socketTimeout=86400]'
@@ -28,6 +30,7 @@ prefers the global socket timeout:
       kept: base
       replaced: override]
     netUrl: '[Host=db.example.com;Port=5432;Username=app-user;Password=example;Database=appdb;Pooling=true]'
+    replicaCount: '[1]'
 renders no connection string for another database type:
   1: |
     jdbcSocketTimeoutConnection: '[]'
@@ -38,6 +41,7 @@ renders no connection string for another database type:
       kept: base
       replaced: override]
     netUrl: '[]'
+    replicaCount: '[1]'
 renders the socket timeout of the chart:
   1: |
     jdbcSocketTimeoutConnection: '[&socketTimeout=60]'
@@ -48,6 +52,7 @@ renders the socket timeout of the chart:
       kept: base
       replaced: override]
     netUrl: '[Host=db.example.com;Port=5432;Username=app-user;Password=example;Database=appdb;Pooling=true]'
+    replicaCount: '[1]'
 uses the chart database, without a socket timeout:
   1: |
     jdbcSocketTimeoutConnection: '[]'
@@ -58,3 +63,4 @@ uses the chart database, without a socket timeout:
       kept: base
       replaced: override]
     netUrl: '[Host=db.example.com;Port=5432;Username=app-user;Password=example;Database=appdb;Pooling=true]'
+    replicaCount: '[1]'

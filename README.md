@@ -71,6 +71,7 @@ Then run `helm dependency update` and call the helpers with `include`. The comme
 
 | Helper | Result |
 |---|---|
+| `chart-lib.util.replicaCount` | The first replica count of a list that is set, zero included, or 1 |
 | `chart-lib.util.merge` | Two YAML templates merged; the first one wins, except where its value is empty |
 | `chart-lib.secrets.generate_static_password` | Random password, the same for every call with the same name in one render |
 

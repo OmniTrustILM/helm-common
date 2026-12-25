@@ -13,6 +13,20 @@ This takes an array of three values:
 {{- end -}}
 
 {{- /*
+Return the first replica count of a list that is set, or 1. Zero is a set value.
+
+Example:
+{{ include "chart-lib.util.replicaCount" (dict "parts" (list .Values.global.replicaCount .Values.replicaCount)) }}
+*/}}
+{{- define "chart-lib.util.replicaCount" -}}
+{{- $set := list -}}
+{{- range .parts -}}
+{{- if or . (eq (toString .) "0") }}{{- $set = append $set . }}{{- end -}}
+{{- end -}}
+{{- first (append $set 1) -}}
+{{- end -}}
+
+{{- /*
 this will take the database values and convert to the jdbcUrl format
 - type, host, port, name are taken from the global values
 - the argument taken is the additional information that should be appended to jdbc url
