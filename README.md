@@ -11,7 +11,7 @@ Add the dependency to the `Chart.yaml` of your chart:
 ```yaml
 dependencies:
   - name: chart-lib
-    version: 2.0.0
+    version: 2.1.0
     repository: oci://hub.omnitrustregistry.com/ilm-helm
 ```
 
