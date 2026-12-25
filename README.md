@@ -92,7 +92,7 @@ The expected output is kept in `tests/consumer/tests/__snapshot__`. When a chang
 
 A push to `main` that changes the chart publishes its `-develop` version. To release:
 
-1. Open a pull request from a branch whose name starts with `release` that removes `-develop` from `version` in `charts/chart-lib/Chart.yaml`. After the merge, the `Publish Chart` run on `main` fails, because only `-develop` versions are published from a branch.
+1. Open a pull request from a branch whose name starts with `release` that removes `-develop` from `version` in `charts/chart-lib/Chart.yaml`. After the merge, the `Publish Chart` run on `main` passes without publishing the chart, because only `-develop` versions are published from a branch.
 2. Tag the merged commit with exactly that version, for example `2.0.0`. The tag run publishes the chart and signs it with cosign.
 3. Set the next `-develop` version with the next change of the chart.
 
