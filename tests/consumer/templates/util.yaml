@@ -9,3 +9,4 @@ data:
   jdbcSocketTimeoutConnection: {{ printf "[%s]" (include "chart-lib.util.format.jdbcSocketTimeout" (list . "connection")) | quote }}
   jdbcSocketTimeoutMigration: {{ printf "[%s]" (include "chart-lib.util.format.jdbcSocketTimeout" (list . "migration")) | quote }}
   netUrl: {{ printf "[%s]" (include "chart-lib.util.format.netUrl" (list .)) | quote }}
+  replicaCount: {{ printf "[%s]" (include "chart-lib.util.replicaCount" (dict "parts" (list .Values.global.replicaCount .Values.replicaCount))) | quote }}

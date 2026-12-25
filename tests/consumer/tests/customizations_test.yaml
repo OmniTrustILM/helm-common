@@ -23,3 +23,25 @@ tests:
     asserts:
       - matchSnapshot:
           path: data
+  - it: keeps names that look like a number or a boolean as strings
+    set:
+      additionalEnv.configMaps: ["123"]
+      additionalEnv.secrets: ["true"]
+    asserts:
+      - equal:
+          path: data.configMapEnv
+          value: "[\n- configMapRef:\n    name: \"123\"]"
+      - equal:
+          path: data.secretEnv
+          value: "[\n- secretRef:\n    name: \"true\"]"
+  - it: does not quote a name twice
+    set:
+      additionalEnv.configMaps: ['"123"']
+      additionalEnv.secrets: ["'true'"]
+    asserts:
+      - equal:
+          path: data.configMapEnv
+          value: "[\n- configMapRef:\n    name: \"123\"]"
+      - equal:
+          path: data.secretEnv
+          value: "[\n- secretRef:\n    name: \"true\"]"

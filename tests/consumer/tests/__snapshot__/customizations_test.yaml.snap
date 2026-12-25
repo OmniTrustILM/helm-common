@@ -8,17 +8,17 @@ renders the global and the chart parts, with templates inside them:
     configMapEnv: |-
       [
       - configMapRef:
-          name: global-config
+          name: "global-config"
       - configMapRef:
-          name: config-a
+          name: "config-a"
       - configMapRef:
-          name: config-b]
+          name: "config-b"]
     secretEnv: |-
       [
       - secretRef:
-          name: global-secret
+          name: "global-secret"
       - secretRef:
-          name: secret-a]
+          name: "secret-a"]
     yaml: |-
       [- containerPort: 9090
         name: 'demo-metrics'

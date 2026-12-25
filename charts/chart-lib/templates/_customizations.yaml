@@ -28,7 +28,7 @@ Example:
 {{- if . }}
   {{- range . }}
 - configMapRef:
-    name: {{ . }}
+    name: {{ . | toString | trimAll "\"'" | quote }}
   {{- end }}
 {{- end }}
 {{- end }}
@@ -46,7 +46,7 @@ Example:
 {{- if . }}
   {{- range . }}
 - secretRef:
-    name: {{ . }}
+    name: {{ . | toString | trimAll "\"'" | quote }}
   {{- end }}
 {{- end }}
 {{- end }}

@@ -56,3 +56,56 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "database.socketTimeoutSeconds must be an integer from 1 to 86400, got: 0"
+  - it: uses one replica when no count is set
+    asserts:
+      - equal:
+          path: data.replicaCount
+          value: "[1]"
+  - it: uses one replica when the counts are empty
+    set:
+      global.replicaCount: ""
+      replicaCount: ""
+    asserts:
+      - equal:
+          path: data.replicaCount
+          value: "[1]"
+  - it: prefers the global replica count
+    set:
+      global.replicaCount: 3
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: data.replicaCount
+          value: "[3]"
+  - it: uses the replica count of the chart when the global one is empty
+    set:
+      global.replicaCount: ""
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: data.replicaCount
+          value: "[2]"
+  - it: keeps a global replica count of zero
+    set:
+      global.replicaCount: 0
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: data.replicaCount
+          value: "[0]"
+  - it: keeps a replica count of zero of the chart
+    set:
+      global.replicaCount: ""
+      replicaCount: 0
+    asserts:
+      - equal:
+          path: data.replicaCount
+          value: "[0]"
+  - it: skips a global value that is not a count
+    set:
+      global.replicaCount: false
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: data.replicaCount
+          value: "[2]"

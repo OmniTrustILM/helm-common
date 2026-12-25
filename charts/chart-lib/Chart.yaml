@@ -15,4 +15,4 @@ maintainers:
 type: library
 sources:
   - https://github.com/OmniTrustILM/helm-common
-version: 2.0.0
+version: 2.1.0-develop
