@@ -17,6 +17,14 @@ dependencies:
 
 Then run `helm dependency update` and call the helpers with `include`. The comment above most helpers in [`charts/chart-lib/templates`](charts/chart-lib/templates) shows an example call, and the templates in [`tests/consumer`](tests/consumer) call every helper.
 
+### Upgrade from 2.1.0 or older
+
+Up to 2.1.0, a pull secret named both in `global.image.pullSecrets` and in the pull secrets of an image is rendered twice. If such a release was installed with Helm 3, or with Helm 4 and `--server-side=false`, the first upgrade to a chart with a newer library removes this pull secret from the live Deployment, although Helm reports success. To keep it, use Helm 4 with `--server-side=true` for this upgrade, or run the same upgrade twice. Then check the Deployment:
+
+```bash
+kubectl get deployment <name> -o jsonpath='{.spec.template.spec.imagePullSecrets}'
+```
+
 ## Helpers
 
 ### Images
@@ -24,7 +32,7 @@ Then run `helm dependency update` and call the helpers with `include`. The comme
 | Helper | Result |
 |---|---|
 | `chart-lib.images.image` | Image reference from the image values, with the global registry and repository taking precedence |
-| `chart-lib.images.pullSecrets` | `imagePullSecrets` from the global values and a list of images |
+| `chart-lib.images.pullSecrets` | `imagePullSecrets` from the global values and a list of images, each name once |
 
 ### Values with templates
 

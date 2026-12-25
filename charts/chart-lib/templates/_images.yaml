@@ -32,7 +32,7 @@ Return the image name based on the global values and image configuration
 {{- end -}}
 
 {{/*
-Return the secret names from the values
+Return the secret names from the values, each name once
 {{ include "chart-lib.images.pullSecrets" ( dict "images" (list .Values.image1 .Values.image2) "global" .Values.global) }}
 */}}
 {{- define "chart-lib.images.pullSecrets" -}}
@@ -52,7 +52,7 @@ Return the secret names from the values
 
 {{- if (not (empty $pullSecrets)) }}
 imagePullSecrets:
-  {{- range $pullSecrets }}
+  {{- range uniq $pullSecrets }}
   - name: {{ . }}
   {{- end }}
 {{- end }}

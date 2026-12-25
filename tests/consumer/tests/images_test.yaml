@@ -18,6 +18,14 @@ tests:
     asserts:
       - matchSnapshot:
           path: data
+  - it: names a pull secret once, at its first position
+    set:
+      global.image.pullSecrets: [shared-cred, global-cred]
+      image.pullSecrets: [app-cred, shared-cred]
+      sidecar.image.pullSecrets: [app-cred, sidecar-cred, global-cred]
+    asserts:
+      - matchSnapshot:
+          path: data
   - it: uses the digest instead of the tag, and leaves out an empty repository
     set:
       image.repository: ""
