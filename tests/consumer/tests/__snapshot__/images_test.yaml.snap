@@ -1,3 +1,19 @@
+names a pull secret once, at its first position:
+  1: |
+    image: '[registry.example.com/project/app:1.2.3]'
+    imageWithoutGlobal: '[registry.example.com/project/app:1.2.3]'
+    pullSecrets: |-
+      [
+      imagePullSecrets:
+        - name: shared-cred
+        - name: global-cred
+        - name: app-cred
+        - name: sidecar-cred]
+    pullSecretsWithoutGlobal: |-
+      [
+      imagePullSecrets:
+        - name: app-cred
+        - name: shared-cred]
 prefers the global registry and repository, and collects every pull secret:
   1: |
     image: '[mirror.example.com/mirrored/app:1.2.3]'
