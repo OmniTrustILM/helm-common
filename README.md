@@ -107,8 +107,9 @@ A push to `main` that changes the chart publishes its `-develop` version. To rel
 The charts are released in this order, each only when it changed:
 
 1. `chart-lib` in this repository
-2. the connector charts in their own repositories
-3. the charts in [helm-charts](https://github.com/OmniTrustILM/helm-charts)
+2. [`messaging-rabbitmq`](https://github.com/OmniTrustILM/messaging-rabbitmq), which `scheduler-service` and `provisioning-rabbitmq` also use
+3. the charts of the other components and connectors in their own repositories, in any order
+4. the umbrella chart `ilm` in [helm-charts](https://github.com/OmniTrustILM/helm-charts)
 
 ## License
 
