@@ -3,9 +3,11 @@ name: Check PR
 on:
   pull_request:
     branches: [ main ]
+  push:
+    branches: [ main ]
 
 concurrency:
-  group: check-pr-${{ github.event.pull_request.number }}
+  group: check-pr-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -42,3 +44,13 @@ jobs:
             echo "$changes"
             exit 1
           fi
+
+      # The shared workflow needs a file from this run. Helm templates have
+      # no coverage report, so the file only names the commit.
+      - name: Name the analysed commit
+        run: git rev-parse HEAD > analysed-commit.txt
+
+      - name: Hand over the analysis inputs
+        uses: OmniTrustILM/.github/.github/actions/sonar-inputs@main
+        with:
+          paths: analysed-commit.txt
