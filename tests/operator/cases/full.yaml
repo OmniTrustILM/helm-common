@@ -1,0 +1,152 @@
+replicas: 3
+image:
+  repository: registry.example/ilm/example-connector
+  tag: 1.0.0
+  pullPolicy: Always
+  pullSecrets:
+    - registry-credentials
+  command: ["/app/connector"]
+  args: ["--verbose"]
+service:
+  port: 8443
+  type: NodePort
+additionalPorts:
+  - name: callback
+    port: 9090
+    ingressFrom:
+      - ipBlock:
+          cidr: 203.0.113.0/24
+  - name: metrics
+    port: 9100
+strategy:
+  type: Recreate
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+commonLabels:
+  team: pki
+commonAnnotations:
+  example.com/contact: pki-team
+podLabels:
+  tier: backend
+podAnnotations:
+  example.com/inject: "true"
+securityContext:
+  readOnlyRootFilesystem: false
+  fsGroup: 10001
+  runAsUser: 10002
+  runAsGroup: 10003
+probes:
+  liveness:
+    path: /live
+    initialDelaySeconds: 30
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 4
+  readiness:
+    path: /ready
+    timeoutSeconds: 3
+  startup:
+    path: ""
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+env:
+  - name: LOG_LEVEL
+    value: INFO
+  - name: POD_IP
+    valueFrom:
+      fieldRef:
+        fieldPath: status.podIP
+secretRefs:
+  - name: credentials
+    type: env
+    keys:
+      - secretKey: username
+        envVar: DATABASE_USER
+      - secretKey: password
+  - name: all-keys
+    type: env
+  - name: tls
+    type: volume
+    mountPath: /etc/tls
+    keys:
+      - secretKey: tls.crt
+        path: server.crt
+      - secretKey: tls.key
+  - name: whole
+    type: volume
+    mountPath: /etc/whole
+configMapRefs:
+  - name: settings
+    type: env
+    keys:
+      - configMapKey: url
+        envVar: SETTINGS_URL
+  - name: all-settings
+    type: env
+  - name: files
+    type: volume
+    mountPath: /etc/files
+volumes:
+  - name: tmp
+    mountPath: /tmp
+    emptyDir:
+      medium: Memory
+      sizeLimit: 64Mi
+  - name: cache
+    mountPath: /var/cache
+  - name: state
+    mountPath: /var/lib/state
+    persistentVolumeClaim:
+      claimName: state
+      readOnly: true
+lifecycle:
+  terminationGracePeriodSeconds: 60
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2
+metrics:
+  enabled: true
+  path: /metrics
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    labels:
+      release: prometheus
+nodeSelector:
+  zone: a
+tolerations:
+  - key: hsm
+    operator: Exists
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: zone
+              operator: In
+              values: [a]
+serviceAccount:
+  create: true
+  name: example-identity
+  annotations:
+    example.com/identity: example
+initContainers:
+  - name: wait
+    image: registry.example/ilm/curl:1.0.0
+    command: ["true"]
+    securityContext:
+      privileged: true
+      runAsUser: 5
+sidecars:
+  - name: agent
+    image: registry.example/ilm/agent:1.0.0
+    ports:
+      - containerPort: 7000

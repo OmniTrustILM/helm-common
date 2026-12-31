@@ -1,0 +1,319 @@
+{{- /*
+Return "true" when the containers get the security context the operator sets: the values have a securityContext
+that is not empty, or they have no image.securityContext. Otherwise the security contexts of the values are rendered as they are.
+*/}}
+{{- define "chart-lib.connector.hardened" -}}
+{{- $values := .root.Values -}}
+{{- if or $values.securityContext (not (hasKey ($values.image | default dict) "securityContext")) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- /*
+Return a container security context that meets the restricted Pod Security Standard, as JSON. The other fields
+of the given one are kept.
+*/}}
+{{- define "chart-lib.connector.restrictedContext" -}}
+{{- $restricted := dict "runAsNonRoot" true "allowPrivilegeEscalation" false "capabilities" (dict "drop" (list "ALL")) "seccompProfile" (dict "type" "RuntimeDefault") -}}
+{{- include "chart-lib.connector.fill" (list $restricted (omit (. | default dict) "privileged")) -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.podSecurityContext" -}}
+{{- $values := .root.Values -}}
+{{- if include "chart-lib.connector.hardened" . -}}
+{{- $ids := pick ($values.securityContext | default dict) "fsGroup" "runAsUser" "runAsGroup" -}}
+{{- $restricted := dict "runAsNonRoot" true "seccompProfile" (dict "type" "RuntimeDefault") -}}
+{{- include "chart-lib.connector.fill" (list $restricted $ids $values.podSecurityContext) -}}
+{{- else -}}
+{{- $values.podSecurityContext | default dict | toJson -}}
+{{- end -}}
+{{- end -}}
+
+{{- /*
+A user or group in securityContext is set on the pod, so the same field of image.securityContext, which would
+win over it on the container, is left out.
+*/}}
+{{- define "chart-lib.connector.containerSecurityContext" -}}
+{{- $values := .root.Values -}}
+{{- $legacy := ($values.image | default dict).securityContext | default dict -}}
+{{- if include "chart-lib.connector.hardened" . -}}
+{{- $context := $values.securityContext | default dict -}}
+{{- $readOnly := include "chart-lib.connector.fill" (list (pick $context "readOnlyRootFilesystem") (pick $legacy "readOnlyRootFilesystem") (dict "readOnlyRootFilesystem" true)) | fromJson -}}
+{{- range list "runAsUser" "runAsGroup" -}}
+{{- if not (kindIs "invalid" (index $context .)) -}}
+{{- $legacy = omit $legacy . -}}
+{{- end -}}
+{{- end -}}
+{{- include "chart-lib.connector.restrictedContext" (include "chart-lib.connector.fill" (list $readOnly $legacy) | fromJson) -}}
+{{- else -}}
+{{- toJson $legacy -}}
+{{- end -}}
+{{- end -}}
+
+{{- /*
+Return containers of the values as a JSON list, with the restricted security context where the connector has it.
+*/}}
+{{- define "chart-lib.connector.containers" -}}
+{{- $containers := list -}}
+{{- range .containers -}}
+{{- $container := . -}}
+{{- if include "chart-lib.connector.hardened" $.context -}}
+{{- $container = include "chart-lib.connector.fill" (list (dict "securityContext" (include "chart-lib.connector.restrictedContext" .securityContext | fromJson)) .) | fromJson -}}
+{{- end -}}
+{{- $containers = append $containers $container -}}
+{{- end -}}
+{{- toJson $containers -}}
+{{- end -}}
+
+{{- /*
+Return a probe as JSON, empty when it is disabled. A block in probes replaces the default probe and the one in
+image.probes as a whole.
+*/}}
+{{- define "chart-lib.connector.probe" -}}
+{{- $values := .context.root.Values -}}
+{{- $port := include "chart-lib.connector.port" .context | int -}}
+{{- $defaults := dict
+  "liveness" (dict "path" "/v2/health/liveness" "initialDelaySeconds" 15 "periodSeconds" 10 "failureThreshold" 3)
+  "readiness" (dict "path" "/v2/health/readiness" "initialDelaySeconds" 5 "periodSeconds" 10 "failureThreshold" 3)
+  "startup" (dict "path" "/v2/health/liveness" "periodSeconds" 10 "failureThreshold" 45) -}}
+{{- $default := index $defaults .name -}}
+{{- $path := index (.context.settings.probePaths | default dict) .name | default $default.path -}}
+{{- $block := index ($values.probes | default dict) .name -}}
+{{- $legacy := index (($values.image | default dict).probes | default dict) .name -}}
+{{- $handler := dict "httpGet" (dict "path" $path "port" $port) -}}
+{{- $probe := dict -}}
+{{- if $block -}}
+{{- if not (hasKey $block "path") -}}
+{{- fail (printf "probes.%s needs a path, because the block replaces the default probe; an empty path disables the probe" .name) -}}
+{{- end -}}
+{{- if $block.path -}}
+{{- $probe = include "chart-lib.connector.fill" (list (dict "httpGet" (dict "path" $block.path "port" $port)) (omit $block "path")) | fromJson -}}
+{{- end -}}
+{{- else if $legacy -}}
+{{- if $legacy.enabled -}}
+{{- $probe = include "chart-lib.connector.fill" (list ($legacy.custom | default $handler) (pick $legacy "initialDelaySeconds" "timeoutSeconds" "periodSeconds" "successThreshold" "failureThreshold")) | fromJson -}}
+{{- end -}}
+{{- else -}}
+{{- $probe = include "chart-lib.connector.fill" (list $handler (omit $default "path")) | fromJson -}}
+{{- end -}}
+{{- toJson $probe -}}
+{{- end -}}
+
+{{- /*
+Return the writable /tmp of the chart as JSON, a volume without a mount, or empty. Its shape follows the values:
+volumes.ephemeral with a type, volumes.ephemeral with a medium, or tmp. A list in volumes that is not empty
+replaces it.
+*/}}
+{{- define "chart-lib.connector.temporaryVolume" -}}
+{{- $values := .root.Values -}}
+{{- $volume := dict -}}
+{{- $emptyDir := $values.tmp -}}
+{{- if kindIs "map" $values.volumes -}}
+{{- $emptyDir = $values.volumes.ephemeral | default $emptyDir -}}
+{{- end -}}
+{{- if and $values.volumes (kindIs "slice" $values.volumes) -}}
+{{- else if hasKey ($emptyDir | default dict) "type" -}}
+{{- $global := (($values.global | default dict).volumes | default dict).ephemeral | default dict -}}
+{{- $volume = include "chart-lib.volumes.ephemeral" (dict "volumes" $values.volumes "global" (dict "ephemeral" $global)) | fromYaml -}}
+{{- $_ := set $volume "name" "ephemeral" -}}
+{{- else if $emptyDir -}}
+{{- $source := dict -}}
+{{- range $key := list "medium" "sizeLimit" -}}
+{{- with index $emptyDir $key -}}
+{{- $_ := set $source $key . -}}
+{{- end -}}
+{{- end -}}
+{{- $volume = dict "name" "tmp" "emptyDir" $source -}}
+{{- end -}}
+{{- toJson $volume -}}
+{{- end -}}
+
+{{- /*
+Return the volumes and the volumeMounts of the connector as JSON.
+*/}}
+{{- define "chart-lib.connector.storage" -}}
+{{- $volumes := list -}}
+{{- $mounts := list -}}
+{{- with include "chart-lib.connector.temporaryVolume" . | fromJson -}}
+{{- $volumes = append $volumes . -}}
+{{- $mounts = append $mounts (dict "name" .name "mountPath" "/tmp") -}}
+{{- end -}}
+{{- $trusted := include "chart-lib.connector.trustedCertificates" . | fromJson -}}
+{{- $mountPath := (.settings.trustedCertificates | default dict).mountPath -}}
+{{- if and $trusted $mountPath -}}
+{{- $volumes = append $volumes (dict "name" "trusted-certificates-volume" "secret" (dict "secretName" $trusted.secretName "defaultMode" 420)) -}}
+{{- $mounts = append $mounts (dict "name" "trusted-certificates-volume" "mountPath" $mountPath "subPath" $trusted.key "readOnly" true) -}}
+{{- end -}}
+{{- $volumes = concat $volumes (include "chart-lib.connector.globalList" (dict "root" .root "key" "additionalVolumes") | fromJsonArray) -}}
+{{- $mounts = concat $mounts (include "chart-lib.connector.globalList" (dict "root" .root "key" "additionalVolumeMounts") | fromJsonArray) -}}
+{{- $references := include "chart-lib.connector.references" . | fromJson -}}
+{{- $volumes = concat $volumes $references.volumes -}}
+{{- $mounts = concat $mounts $references.volumeMounts -}}
+{{- if kindIs "slice" .root.Values.volumes -}}
+{{- range .root.Values.volumes -}}
+{{- $mount := dict "name" .name "mountPath" (required (printf "the volume %s needs a mountPath" .name) .mountPath) -}}
+{{- if not (or (kindIs "invalid" .emptyDir) (kindIs "invalid" .persistentVolumeClaim)) -}}
+{{- fail (printf "the volume %s takes either emptyDir or persistentVolumeClaim" .name) -}}
+{{- end -}}
+{{- with .persistentVolumeClaim -}}
+{{- if .readOnly -}}
+{{- $_ := set $mount "readOnly" true -}}
+{{- end -}}
+{{- end -}}
+{{- if .persistentVolumeClaim -}}
+{{- $volumes = append $volumes (dict "name" .name "persistentVolumeClaim" .persistentVolumeClaim) -}}
+{{- else -}}
+{{- $volumes = append $volumes (dict "name" .name "emptyDir" (.emptyDir | default dict)) -}}
+{{- end -}}
+{{- $mounts = append $mounts $mount -}}
+{{- end -}}
+{{- end -}}
+{{- dict "volumes" $volumes "volumeMounts" $mounts | toJson -}}
+{{- end -}}
+
+{{- /*
+Return the annotations that restart the pods when the certificates or the credentials in the values change. A
+change inside an existing Secret is not seen.
+*/}}
+{{- define "chart-lib.connector.checksums" -}}
+{{- $checksums := dict -}}
+{{- with (include "chart-lib.connector.trustedCertificates" . | fromJson).checksum -}}
+{{- $_ := set $checksums "checksum/trusted-certificates" . -}}
+{{- end -}}
+{{- $extra := .root.Values.secret | default dict -}}
+{{- $data := list (ternary (dict) (include "chart-lib.connector.ownSecretData" . | fromJson) (not (empty .root.Values.existingSecret))) (ternary (dict) ($extra.data | default dict) (not (empty $extra.existingSecret))) -}}
+{{- if or (first $data) (last $data) -}}
+{{- $_ := set $checksums "checksum/secret" (toJson $data | sha256sum) -}}
+{{- end -}}
+{{- toJson $checksums -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.podMetadata" -}}
+{{- $values := .root.Values -}}
+{{- $labels := print (include "chart-lib.connector.selectorLabels" .root) "\n" (include "chart-lib.connector.identityLabels" .root) | fromYaml -}}
+labels:
+  {{- include "chart-lib.connector.fill" (list $labels $values.podLabels $values.commonLabels) | fromJson | toYaml | nindent 2 }}
+{{- with include "chart-lib.connector.fill" (list (include "chart-lib.connector.checksums" . | fromJson) $values.podAnnotations $values.commonAnnotations) | fromJson }}
+annotations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{- define "chart-lib.connector.container" -}}
+{{- $root := .root -}}
+{{- $values := $root.Values -}}
+{{- $image := $values.image | default dict -}}
+name: {{ .settings.containerName | default $root.Chart.Name }}
+image: {{ include "chart-lib.connector.image" (dict "root" $root "image" $image) | quote }}
+imagePullPolicy: {{ $image.pullPolicy | default "IfNotPresent" }}
+{{- with $image.command }}
+command:
+  {{- include "chart-lib.tplvalues.render" (dict "value" . "context" $root) | nindent 2 }}
+{{- end }}
+{{- with $image.args }}
+args:
+  {{- include "chart-lib.tplvalues.render" (dict "value" . "context" $root) | nindent 2 }}
+{{- end }}
+{{- with include "chart-lib.connector.env" . | fromJsonArray }}
+env:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with include "chart-lib.connector.envFrom" . | trim }}
+envFrom:
+  {{- . | nindent 2 }}
+{{- end }}
+ports:
+  - name: http
+    containerPort: {{ include "chart-lib.connector.port" . }}
+    protocol: TCP
+{{- with include "chart-lib.connector.containerSecurityContext" . | fromJson }}
+securityContext:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- range $name := list "liveness" "readiness" "startup" }}
+{{- with include "chart-lib.connector.probe" (dict "context" $ "name" $name) | fromJson }}
+{{ $name }}Probe:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- with $values.resources | default $image.resources }}
+resources:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with (include "chart-lib.connector.storage" . | fromJson).volumeMounts }}
+volumeMounts:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+Return the number of replicas, or nothing when an autoscaler of the chart sets it.
+*/}}
+{{- define "chart-lib.connector.replicas" -}}
+{{- $values := .root.Values -}}
+{{- if not ($values.autoscaling | default dict).enabled -}}
+{{- include "chart-lib.util.replicaCount" (dict "parts" (list ($values.global | default dict).replicaCount $values.replicas $values.replicaCount)) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.deployment" -}}
+{{- $values := .root.Values -}}
+{{- $gracePeriod := ($values.lifecycle | default dict).terminationGracePeriodSeconds -}}
+{{- if kindIs "invalid" $gracePeriod -}}
+{{- $gracePeriod = $values.terminationGracePeriodSeconds -}}
+{{- end -}}
+{{- $initContainers := include "chart-lib.connector.globalList" (dict "root" .root "key" "initContainers") | fromJsonArray -}}
+{{- $sidecars := concat (include "chart-lib.connector.globalList" (dict "root" .root "key" "sidecarContainers") | fromJsonArray) ($values.sidecars | default list) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (include "chart-lib.connector.objectName" (dict "context" . "object" "deployment"))) | nindent 2 }}
+spec:
+  {{- with include "chart-lib.connector.replicas" . }}
+  replicas: {{ . }}
+  {{- end }}
+  {{- with $values.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "chart-lib.connector.selectorLabels" .root | nindent 6 }}
+  template:
+    metadata:
+      {{- include "chart-lib.connector.podMetadata" . | nindent 6 }}
+    spec:
+      {{- with include "chart-lib.connector.imagePullSecrets" (dict "root" .root "images" (list ($values.image | default dict))) }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      {{- with include "chart-lib.connector.podSecurityContext" . | fromJson }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "chart-lib.connector.serviceAccountName" . | quote }}
+      {{- if hasKey .settings "automountServiceAccountToken" }}
+      automountServiceAccountToken: {{ .settings.automountServiceAccountToken }}
+      {{- end }}
+      {{- if not (or (kindIs "invalid" $gracePeriod) (eq (toString $gracePeriod) "")) }}
+      terminationGracePeriodSeconds: {{ $gracePeriod | int64 }}
+      {{- end }}
+      {{- range $key := list "nodeSelector" "tolerations" "affinity" }}
+      {{- with index $values $key }}
+      {{ $key }}:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}
+      {{- with include "chart-lib.connector.containers" (dict "context" . "containers" $initContainers) | fromJsonArray }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - {{ include "chart-lib.connector.container" . | indent 10 | trim }}
+        {{- with include "chart-lib.connector.containers" (dict "context" . "containers" $sidecars) | fromJsonArray }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with (include "chart-lib.connector.storage" . | fromJson).volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end -}}

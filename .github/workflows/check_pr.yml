@@ -34,6 +34,8 @@ jobs:
         run: |
           helm dependency update tests/consumer
           helm unittest --strict tests/consumer
+          helm dependency update tests/connector
+          helm unittest --strict tests/connector
 
       - name: Check that every snapshot is committed
         # helm-unittest writes a missing snapshot and passes.
@@ -44,6 +46,23 @@ jobs:
             echo "$changes"
             exit 1
           fi
+
+      - name: Checkout the operator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: OmniTrustILM/operator
+          ref: 281485dddf1e149922df57b8ba9f5c352824e6d6
+          path: operator
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: operator/go.mod
+          cache-dependency-path: operator/go.sum
+
+      - name: Compare the connector templates with the operator
+        run: tests/operator/run.sh operator
 
       # The shared workflow needs a file from this run. Helm templates have
       # no coverage report, so the file only names the commit.

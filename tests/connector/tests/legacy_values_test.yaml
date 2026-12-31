@@ -1,0 +1,191 @@
+suite: values of the connector charts before the connector templates
+templates:
+  - connector.yaml
+set:
+  image: &image
+    registry: registry.example
+    repository: ilm
+    name: example-connector
+    securityContext:
+      runAsNonRoot: true
+tests:
+  - it: renders the image, the pull secrets and the replicas of global first
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      replicaCount: 2
+      image.pullSecrets: [local]
+      global:
+        replicaCount: 3
+        image:
+          registry: mirror.example
+          pullSecrets: [shared]
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "mirror.example/ilm/example-connector:1.2.3"}
+      - equal: {path: spec.replicas, value: 3}
+      - equal: {path: spec.template.spec.imagePullSecrets, value: [{name: shared}, {name: local}]}
+
+  - it: does not apply the global registry to an image without a name
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      image: {repository: registry.example/ilm/connector, name: "", registry: "", tag: 1.0.0}
+      global.image.registry: mirror.example
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "registry.example/ilm/connector:1.0.0"}
+
+  - it: keeps the security contexts as they are
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      podSecurityContext: {fsGroup: 5}
+      sidecarContainers: [{name: side, image: side:1}]
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].securityContext", value: {runAsNonRoot: true}}
+      - equal: {path: spec.template.spec.securityContext, value: {fsGroup: 5}}
+      - equal: {path: "spec.template.spec.containers[1]", value: {name: side, image: "side:1"}}
+
+  - it: keeps the fields of image.securityContext when securityContext is set
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      image.securityContext: {readOnlyRootFilesystem: false, runAsUser: 5, runAsGroup: 6, privileged: true}
+      securityContext: {runAsUser: 10001}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: false
+            runAsGroup: 6
+            runAsNonRoot: true
+            seccompProfile: {type: RuntimeDefault}
+      - equal: {path: spec.template.spec.securityContext.runAsUser, value: 10001}
+
+  - it: renders image.probes, and probes wins over them
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      image.probes:
+        liveness: {enabled: false}
+        readiness: {enabled: true, timeoutSeconds: 4, custom: {exec: {command: ["true"]}}}
+        startup: {enabled: true, periodSeconds: 9}
+      probes.startup: {path: /started}
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].livenessProbe"}
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe", value: {timeoutSeconds: 4, exec: {command: ["true"]}}}
+      - equal: {path: "spec.template.spec.containers[0].startupProbe", value: {httpGet: {path: /started, port: 8080}}}
+
+  - it: joins the lists of global and of the chart, and renders templates inside them
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      global:
+        additionalVolumes: [{name: shared, emptyDir: {}}]
+        additionalVolumeMounts: [{name: shared, mountPath: /shared}]
+        additionalEnv:
+          variables: [{name: SHARED, value: "1"}, {name: BOTH, value: shared}]
+          secrets: [shared-secret]
+        initContainers: [{name: shared-init, image: "init:1"}]
+      additionalVolumes: [{name: local, secret: {secretName: "{{ .Release.Name }}-tls"}}]
+      additionalVolumeMounts: [{name: local, mountPath: /local}]
+      additionalEnv:
+        variables: [{name: BOTH, value: local}]
+        configMaps: [local-map]
+    asserts:
+      - equal: {path: "spec.template.spec.volumes[0].name", value: shared}
+      - equal: {path: "spec.template.spec.volumes[1].secret.secretName", value: RELEASE-NAME-tls}
+      - lengthEqual: {path: "spec.template.spec.containers[0].volumeMounts", count: 2}
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: SHARED, value: "1"}, {name: BOTH, value: local}]}
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value: [{configMapRef: {name: local-map}}, {secretRef: {name: shared-secret}}]
+      - equal: {path: "spec.template.spec.initContainers[0].name", value: shared-init}
+
+  - it: takes the variables directly in additionalEnv, and env wins over them
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      additionalEnv: [{name: A, value: old}, {name: B, value: b}]
+      env: [{name: A, value: new}]
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: A, value: new}, {name: B, value: b}]}
+
+  - it: keeps the variables expandable when one is overridden
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      settings.env: [{name: HOST, value: old}, {name: PATH_PREFIX, value: /old}, {name: URL, value: "http://$(HOST)"}]
+      env: [{name: HOST, value: new}, {name: TENANT, value: a}, {name: PATH_PREFIX, value: "/$(TENANT)"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: HOST, value: new}
+            - {name: URL, value: "http://$(HOST)"}
+            - {name: TENANT, value: a}
+            - {name: PATH_PREFIX, value: "/$(TENANT)"}
+
+  - it: keeps the place of an override when its references are before it
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      settings.env: [{name: HOST, value: a}, {name: URL, value: "http://$(HOST)"}, {name: CALLBACK, value: "$(URL)/callback"}]
+      env: [{name: URL, value: "https://$(HOST)"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: HOST, value: a}, {name: URL, value: "https://$(HOST)"}, {name: CALLBACK, value: "$(URL)/callback"}]
+
+  - it: mounts the temporary volume with a type under the name ephemeral
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      volumes.ephemeral: {type: memory, sizeLimit: 1Mi}
+      global.volumes.ephemeral.sizeLimit: 2Mi
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: ephemeral, emptyDir: {medium: Memory, sizeLimit: 2Mi}}]}
+      - equal: {path: "spec.template.spec.containers[0].volumeMounts", value: [{name: ephemeral, mountPath: /tmp}]}
+
+  - it: mounts the temporary volume without a type under the name tmp
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      volumes.ephemeral: {medium: "", sizeLimit: 64Mi}
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]}
+
+  - it: mounts the temporary volume of tmp
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      tmp: {medium: Memory}
+      volumes: []
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: tmp, emptyDir: {medium: Memory}}]}
+
+  - it: leaves the replicas to an autoscaler
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      autoscaling.enabled: true
+    asserts:
+      - notExists: {path: spec.replicas}
+
+  - it: sets the proxy only in a chart that has the values
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      httpProxy: ""
+      global: {httpProxy: "http://proxy", noProxy: localhost}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: HTTP_PROXY, value: "http://proxy"}]}
+
+  - it: sets the tracing variables, also with the probability 0
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      otel: {serviceName: example, exporterOtlpEndpoint: "http://otel:4318"}
+      tracing.samplingProbability: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: OTEL_SERVICE_NAME, value: example}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel:4318"}
+            - {name: TRACING_SAMPLING_PROBABILITY, value: "0"}
+
+  - it: keeps numbers whole
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      terminationGracePeriodSeconds: 1000000
+      podSecurityContext.runAsUser: 1000660000
+    asserts:
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 1000000}
+      - equal: {path: spec.template.spec.securityContext.runAsUser, value: 1000660000}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: example-connector
+description: Test chart that is built on the connector templates of chart-lib
+type: application
+version: 0.0.0
+appVersion: 1.2.3
+dependencies:
+  - name: chart-lib
+    version: ">=0.0.0-0"
+    repository: file://../../charts/chart-lib

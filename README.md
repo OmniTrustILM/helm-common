@@ -15,7 +15,7 @@ dependencies:
     repository: oci://hub.omnitrustregistry.com/ilm-helm
 ```
 
-Then run `helm dependency update` and call the helpers with `include`. The comment above most helpers in [`charts/chart-lib/templates`](charts/chart-lib/templates) shows an example call, and the templates in [`tests/consumer`](tests/consumer) call every helper.
+Then run `helm dependency update` and call the helpers with `include`. The comment above most helpers in [`charts/chart-lib/templates`](charts/chart-lib/templates) shows an example call, and the templates in [`tests/consumer`](tests/consumer) and [`tests/connector`](tests/connector) call every helper.
 
 ### Upgrade from 2.1.0 or older
 
@@ -26,6 +26,10 @@ kubectl get deployment <name> -o jsonpath='{.spec.template.spec.imagePullSecrets
 ```
 
 ## Helpers
+
+### Connector charts
+
+`chart-lib.connector` renders the whole chart of a connector: Deployment, Service, ServiceAccount, Secrets, NetworkPolicy, PodDisruptionBudget, ServiceMonitor, registration Job and test pod. See [Connector charts](#connector-charts-1).
 
 ### Images
 
@@ -83,14 +87,109 @@ kubectl get deployment <name> -o jsonpath='{.spec.template.spec.imagePullSecrets
 | `chart-lib.util.merge` | Two YAML templates merged; the first one wins, except where its value is empty |
 | `chart-lib.secrets.generate_static_password` | Random password, the same for every call with the same name in one render |
 
+## Connector charts
+
+A connector chart needs one template:
+
+```yaml
+{{ include "chart-lib.connector" (list . "example-connector.settings") }}
+```
+
+### Settings
+
+The second argument is optional. It names a template of the chart that returns, as YAML, what is fixed for the connector and not a choice of the user:
+
+```yaml
+{{- define "example-connector.settings" -}}
+env:
+  - name: LOG_LEVEL
+    value: {{ .Values.logging.level | quote }}
+database:
+  env: jdbc
+{{- end -}}
+```
+
+| Setting | Meaning |
+|---|---|
+| `names` | Names of the objects that differ from the full name: `deployment`, `service`, `secret`, `networkPolicy`, `podDisruptionBudget` |
+| `containerName` | Name of the container, by default the chart name |
+| `env` | Variables of the connector |
+| `probePaths` | Default path of the `liveness`, `readiness` and `startup` probes |
+| `testPath` | Path that `helm test` requests, by default `/v2/health/readiness` |
+| `database.env` | `jdbc` sets `JDBC_URL`, `JDBC_USERNAME` and `JDBC_PASSWORD`; `fields` sets `DATABASE_HOST`, `DATABASE_PORT` and so on |
+| `database.usernameKey`, `database.passwordKey` | Keys of the JDBC credentials in the Secret, by default `username` and `password` |
+| `secret.data` | Further data of the Secret with the credentials |
+| `secret.env` | Variables read from that Secret, a list of `name`, `key` and `optional` |
+| `trustedCertificates.fixedNames` | Keep the certificates in `trusted-certificates-<chart name>` and read the global ones from `trusted-certificates`, which another chart creates |
+| `trustedCertificates.env` | Variable with the certificates, by default `TRUSTED_CERTIFICATES` when they are not mounted |
+| `trustedCertificates.mountPath`, `trustedCertificates.mountPathEnv` | File the certificates are mounted as, and a variable with its path |
+| `networkPolicy.ingressFrom` | Sources the NetworkPolicy always admits, by default the pods of the release namespace; `[]` leaves only those of the values |
+| `automountServiceAccountToken` | Sets the field of the pod |
+
+An unknown setting, or an unknown key in one of these groups, stops the render.
+
+### Values
+
+The values have the names of the `Connector` resource of the [operator](https://github.com/OmniTrustILM/operator): `image`, `service`, `additionalPorts`, `replicas`, `strategy`, `resources`, `securityContext`, `podLabels`, `podAnnotations`, `commonLabels`, `commonAnnotations`, `probes`, `env`, `secretRefs`, `configMapRefs`, `volumes`, `lifecycle`, `metrics`, `nodeSelector`, `tolerations`, `initContainers`, `sidecars`, `affinity`, `serviceAccount`, `networkPolicy` and `registration`. Not every field behaves as in the operator:
+
+- `networkPolicy.enabled` is off by default. `networkPolicy.ingress` replaces the sources that are always admitted, unless it is empty, and `networkPolicy.egress` takes a list of egress rules.
+- `additionalPorts` are added to the Service and the NetworkPolicy, not to the container.
+- `healthCheck` has no effect, because the operator runs this check itself.
+- `registration` creates a Job that registers the connector after an install and an upgrade. It needs `curl.image` and supports only the authentication type `none`. `authAttributes`, `customAttributes` and `removeOnDelete` stop the render. A failed registration is written to the log of the Job and does not fail the release.
+
+The values that only charts have:
+
+| Value | Meaning |
+|---|---|
+| `existingSecret` | Secret to read the credentials from instead of the one the chart creates |
+| `secret.data`, `secret.existingSecret` | Variables from a Secret of the chart or from an existing one |
+| `trusted.certificates`, `trusted.existingSecret` | Trusted certificates as text, or the `name` and `key` (by default `ca.crt`) of an existing Secret |
+| `database`, `httpProxy`, `httpsProxy`, `noProxy`, `otel`, `tracing` | Database connection, outbound proxy and tracing |
+| `curl.image` | Image of the registration Job and of the test pod; without it there is no test pod |
+| `global.*` | Values shared by the charts of a release; they win over the values of the chart, and lists are joined |
+
+A chart reads the global proxy and the global trusted certificates only when its own `values.yaml` has the keys `httpProxy`, `httpsProxy`, `noProxy` or `trusted`.
+
+### Values of older connector charts
+
+The values that the connector charts had before keep working. When both are set, the new one wins. An empty map or list counts as not set.
+
+| Older value | New value |
+|---|---|
+| `replicaCount` | `replicas` |
+| `image.resources` | `resources` |
+| `image.probes` | `probes`; a probe in it replaces the default one as a whole |
+| `image.securityContext`, `podSecurityContext` | `securityContext` |
+| `podDisruptionBudget`, `terminationGracePeriodSeconds` | `lifecycle` |
+| `additionalEnv.variables` | `env` |
+| `additionalEnv.secrets`, `additionalEnv.configMaps` | `secretRefs`, `configMapRefs` |
+| `additionalVolumes`, `additionalVolumeMounts` | `volumes` as a list |
+| `sidecarContainers` | `sidecars` |
+
+For the lists, both are rendered. In `env`, a variable replaces an older one with the same name.
+
+A chart that has `image.securityContext` in its values keeps its security contexts as they are. Once `securityContext` has a field, every container, sidecars and init containers included, gets a context that meets the restricted Pod Security Standard, as with the operator.
+
+The update strategy comes only from `strategy`. A chart that needs `Recreate` sets it in its `values.yaml`.
+
 ## Test
 
-[`tests/consumer`](tests/consumer) is a chart that calls every helper. Its tests need the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin:
+[`tests/consumer`](tests/consumer) is a chart that calls every helper except the connector templates. [`tests/connector`](tests/connector) is a connector chart. The tests need the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin:
 
 ```bash
 helm dependency update tests/consumer
 helm unittest --strict tests/consumer
+helm dependency update tests/connector
+helm unittest --strict tests/connector
 ```
+
+[`tests/operator`](tests/operator) renders the same input with the connector templates and with the builders of the operator, and compares the objects. It needs Go and a checkout of the operator:
+
+```bash
+tests/operator/run.sh ../operator
+```
+
+`Check PR` runs it against the operator commit pinned in [`check_pr.yml`](.github/workflows/check_pr.yml). When the `Connector` resource changes, update the commit there.
 
 The expected output is kept in `tests/consumer/tests/__snapshot__`. When a change of the output is intended, run the tests with `--update-snapshot` and commit the snapshots.
 

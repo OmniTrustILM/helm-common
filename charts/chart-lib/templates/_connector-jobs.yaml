@@ -1,0 +1,155 @@
+{{- /*
+Render the pod spec of a one-shot pod that runs a script in the curl image. It does not use the Kubernetes API,
+and it runs on the nodes of the connector, because a hook without a node fails the release.
+*/}}
+{{- define "chart-lib.connector.curlPodSpec" -}}
+{{- $curl := .context.root.Values.curl.image -}}
+restartPolicy: Never
+automountServiceAccountToken: false
+{{- with include "chart-lib.connector.imagePullSecrets" (dict "root" .context.root "images" (list $curl)) }}
+{{ . }}
+{{- end }}
+{{- range $key := list "nodeSelector" "tolerations" }}
+{{- with index $.context.root.Values $key }}
+{{ $key }}:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+containers:
+  - name: curl
+    image: {{ include "chart-lib.connector.image" (dict "root" .context.root "image" $curl) | quote }}
+    imagePullPolicy: {{ $curl.pullPolicy | default "IfNotPresent" }}
+    securityContext:
+      {{- include "chart-lib.connector.restrictedContext" dict | fromJson | toYaml | nindent 6 }}
+    {{- with $curl.resources }}
+    resources:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        {{- .script | nindent 8 }}
+    {{- with .args }}
+    args:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end -}}
+
+{{- define "chart-lib.connector.hasCurlImage" -}}
+{{- $image := (.root.Values.curl | default dict).image | default dict -}}
+{{- if or $image.name $image.repository -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- /*
+Labels of a one-shot pod: without the selector labels, because the Service would send requests to it.
+*/}}
+{{- define "chart-lib.connector.curlPodLabels" -}}
+{{- $labels := include "chart-lib.connector.managedLabels" .context.root | fromYaml -}}
+{{- $all := include "chart-lib.connector.fill" (list (dict "app.kubernetes.io/component" .component) $labels .context.root.Values.commonLabels) | fromJson -}}
+{{- omit $all "app.kubernetes.io/name" "app.kubernetes.io/instance" | toYaml -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.testPod" -}}
+{{- if include "chart-lib.connector.hasCurlImage" . -}}
+{{- $url := printf "http://%s:%s%s" (include "chart-lib.connector.objectName" (dict "context" . "object" "service")) (include "chart-lib.connector.port" .) (.settings.testPath | default "/v2/health/readiness") -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ printf "%s-test-connection" (include "chart-lib.connector.fullname" .root) | quote }}
+  labels:
+    {{- include "chart-lib.connector.curlPodLabels" (dict "context" . "component" "test-connection") | nindent 4 }}
+  annotations:
+    {{- include "chart-lib.connector.fill" (list (dict "helm.sh/hook" "test") .root.Values.commonAnnotations) | fromJson | toYaml | nindent 4 }}
+spec:
+  {{- include "chart-lib.connector.curlPodSpec" (dict "context" . "script" `curl --fail --silent --show-error --max-time 10 --retry 5 --retry-delay 5 --retry-all-errors "$1"` "args" (list "test" $url)) | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+Return the bodies of the registration requests as a JSON list of strings, one for each connector interface version.
+*/}}
+{{- define "chart-lib.connector.registrationRequests" -}}
+{{- $registration := .root.Values.registration -}}
+{{- range list "authAttributes" "customAttributes" "removeOnDelete" -}}
+{{- if index $registration . -}}
+{{- fail (printf "registration.%s is supported only by the operator" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if ne ($registration.authType | default "none") "none" -}}
+{{- fail "registration.authType other than none is supported only by the operator" -}}
+{{- end -}}
+{{- $_ := required "registration needs a platformUrl" $registration.platformUrl -}}
+{{- $url := printf "http://%s.%s.svc.cluster.local:%s" (include "chart-lib.connector.objectName" (dict "context" . "object" "service")) .root.Release.Namespace (include "chart-lib.connector.port" .) -}}
+{{- $names := list -}}
+{{- $versions := list -}}
+{{- $requests := list -}}
+{{- range $registration.versions | default (list (dict "version" "v2")) -}}
+{{- if not (has .version (list "v1" "v2")) -}}
+{{- fail (printf "registration.versions takes the versions v1 and v2, got: %v" .version) -}}
+{{- end -}}
+{{- if has .version $versions -}}
+{{- fail (printf "registration.versions has the version %s twice" .version) -}}
+{{- end -}}
+{{- $versions = append $versions .version -}}
+{{- $name := required "registration needs a name" (.name | default $registration.name) -}}
+{{- if has $name $names -}}
+{{- fail "two versions need two different names: set registration.versions[].name" -}}
+{{- end -}}
+{{- $names = append $names $name -}}
+{{- $requests = append $requests (dict "name" $name "version" .version "url" $url "authType" "none" "customAttributes" list | toJson) -}}
+{{- end -}}
+{{- toJson $requests -}}
+{{- end -}}
+
+{{- /*
+Register the connector after an install and an upgrade. The platform refuses a name, or a URL and version, that it
+already holds with 409, so a repeated run changes nothing. A registration that fails is reported in the log of the
+Job and does not fail the release; the retries end before the default hook timeout of Helm, 5 minutes. A connector
+without replicas is not registered, because the platform calls the connector first.
+*/}}
+{{- define "chart-lib.connector.registrationJob" -}}
+{{- if and .root.Values.registration (ne (include "chart-lib.connector.replicas" .) "0") -}}
+{{- $requests := include "chart-lib.connector.registrationRequests" . | fromJsonArray -}}
+{{- if not (include "chart-lib.connector.hasCurlImage" .) -}}
+{{- fail "registration needs curl.image" -}}
+{{- end -}}
+{{- $url := printf "%s/v2/connector/register" (trimSuffix "/" .root.Values.registration.platformUrl) -}}
+{{- $script := `platform=$1
+shift
+deadline=$(( $(date +%s) + 150 ))
+for request in "$@"; do
+  while true; do
+    answer=$(curl --silent --show-error --max-time 10 --write-out '\n%{http_code}' \
+      --header 'content-type: application/json' --data "$request" "$platform" 2>&1)
+    status=$(echo "$answer" | tail -n 1)
+    case "$status" in
+      2??) echo "Registered: $request"; break ;;
+      409) echo "Already registered: $request"; break ;;
+    esac
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "Not registered: $request"
+      echo "$answer"
+      break
+    fi
+    sleep 5
+  done
+done` -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- $hooks := dict "helm.sh/hook" "post-install,post-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation" }}
+  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (printf "%s-register" (include "chart-lib.connector.fullname" .root | trunc 54 | trimSuffix "-")) "annotations" $hooks) | nindent 2 }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "chart-lib.connector.curlPodLabels" (dict "context" . "component" "registration") | nindent 8 }}
+    spec:
+      {{- include "chart-lib.connector.curlPodSpec" (dict "context" . "script" $script "args" (concat (list "register" $url) $requests)) | nindent 6 }}
+{{- end }}
+{{- end -}}

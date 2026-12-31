@@ -1,0 +1,138 @@
+{{- define "chart-lib.connector.serviceAccount" -}}
+{{- if include "chart-lib.connector.serviceAccountCreated" . -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (include "chart-lib.connector.serviceAccountName" .) "annotations" (.root.Values.serviceAccount | default dict).annotations) | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+Return the ports of the Service as a JSON list. An additional port keeps every field of the values except
+ingressFrom, which belongs to the NetworkPolicy.
+*/}}
+{{- define "chart-lib.connector.servicePorts" -}}
+{{- $port := include "chart-lib.connector.port" . | int -}}
+{{- $ports := list (dict "name" "http" "port" $port "targetPort" $port "protocol" "TCP") -}}
+{{- range include "chart-lib.connector.globalList" (dict "root" .root "key" "additionalPorts") | fromJsonArray -}}
+{{- $ports = append $ports (include "chart-lib.connector.fill" (list (omit . "ingressFrom") (dict "targetPort" .port "protocol" "TCP")) | fromJson) -}}
+{{- end -}}
+{{- toJson $ports -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.service" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (include "chart-lib.connector.objectName" (dict "context" . "object" "service"))) | nindent 2 }}
+spec:
+  type: {{ (.root.Values.service | default dict).type | default "ClusterIP" }}
+  ports:
+    {{- include "chart-lib.connector.servicePorts" . | fromJsonArray | toYaml | nindent 4 }}
+  selector:
+    {{- include "chart-lib.connector.selectorLabels" .root | nindent 4 }}
+{{- end -}}
+
+{{- /*
+The policy admits the pods of the release namespace and the sources in networkPolicy.ingressFrom. The chart
+can replace the first part with the setting networkPolicy.ingressFrom, and the values with networkPolicy.ingress.
+Without any source, every source is admitted.
+*/}}
+{{- define "chart-lib.connector.networkPolicy" -}}
+{{- $policy := .root.Values.networkPolicy | default dict -}}
+{{- if $policy.enabled -}}
+{{- if not (or (kindIs "invalid" $policy.egress) (kindIs "slice" $policy.egress)) -}}
+{{- fail "networkPolicy.egress must be null or a list of egress rules" -}}
+{{- end -}}
+{{- $sources := list (dict "podSelector" dict) -}}
+{{- $setting := .settings.networkPolicy | default dict -}}
+{{- if hasKey $setting "ingressFrom" -}}
+{{- $sources = $setting.ingressFrom | default list -}}
+{{- end -}}
+{{- $sources = concat ($policy.ingress | default $sources) ($policy.ingressFrom | default list) -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (include "chart-lib.connector.objectName" (dict "context" . "object" "networkPolicy"))) | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "chart-lib.connector.selectorLabels" .root | nindent 6 }}
+  policyTypes:
+    - Ingress
+    {{- if kindIs "slice" $policy.egress }}
+    - Egress
+    {{- end }}
+  ingress:
+    - ports:
+        {{- range include "chart-lib.connector.servicePorts" . | fromJsonArray }}
+        - protocol: {{ .protocol }}
+          port: {{ .targetPort }}
+        {{- end }}
+      {{- with $sources }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- range include "chart-lib.connector.globalList" (dict "root" .root "key" "additionalPorts") | fromJsonArray }}
+    {{- if .ingressFrom }}
+    - ports:
+        - protocol: {{ .protocol | default "TCP" }}
+          port: {{ .targetPort | default .port }}
+      from:
+        {{- toYaml .ingressFrom | nindent 8 }}
+    {{- end }}
+    {{- end }}
+  {{- if kindIs "slice" $policy.egress }}
+  egress:
+    {{- toYaml $policy.egress | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "chart-lib.connector.podDisruptionBudget" -}}
+{{- $values := .root.Values -}}
+{{- $budget := ($values.lifecycle | default dict).podDisruptionBudget | default $values.podDisruptionBudget | default dict -}}
+{{- $minAvailable := $budget.minAvailable -}}
+{{- $maxUnavailable := $budget.maxUnavailable -}}
+{{- if $budget.enabled -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (include "chart-lib.connector.objectName" (dict "context" . "object" "podDisruptionBudget"))) | nindent 2 }}
+spec:
+  {{- if not (or (kindIs "invalid" $minAvailable) (eq (toString $minAvailable) "")) }}
+  minAvailable: {{ $minAvailable }}
+  {{- else if not (or (kindIs "invalid" $maxUnavailable) (eq (toString $maxUnavailable) "")) }}
+  maxUnavailable: {{ $maxUnavailable }}
+  {{- else }}
+  minAvailable: 1
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "chart-lib.connector.selectorLabels" .root | nindent 6 }}
+{{- end }}
+{{- end -}}
+
+{{- define "chart-lib.connector.serviceMonitor" -}}
+{{- $metrics := .root.Values.metrics | default dict -}}
+{{- $monitor := $metrics.serviceMonitor | default dict -}}
+{{- if and $metrics.enabled $monitor.enabled -}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (include "chart-lib.connector.fullname" .root) "labels" $monitor.labels) | nindent 2 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "chart-lib.connector.selectorLabels" .root | nindent 6 }}
+  namespaceSelector:
+    matchNames:
+      - {{ .root.Release.Namespace | quote }}
+  endpoints:
+    - port: http
+      path: {{ $metrics.path | default "/v1/metrics" }}
+      {{- with $monitor.interval }}
+      interval: {{ . }}
+      {{- end }}
+{{- end }}
+{{- end -}}

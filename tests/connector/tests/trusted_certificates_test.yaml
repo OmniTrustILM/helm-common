@@ -1,0 +1,88 @@
+suite: trusted certificates
+templates:
+  - connector.yaml
+set:
+  image.repository: registry.example/connector
+tests:
+  - it: stores the global certificates in the Secret of the release
+    set:
+      trusted.certificates: local
+      global.trusted.certificates: shared
+    asserts:
+      - equal: {path: data, value: {ca.crt: c2hhcmVk}}
+        documentSelector: {path: metadata.name, value: RELEASE-NAME-example-connector-trusted-certificates}
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: TRUSTED_CERTIFICATES, valueFrom: {secretKeyRef: {name: RELEASE-NAME-example-connector-trusted-certificates, key: ca.crt}}}]
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: reads the global certificates from the shared Secret with fixed names
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted.certificates: local
+      global.trusted.certificates: shared
+    asserts:
+      - equal: {path: data, value: {ca.crt: bG9jYWw=}}
+        documentSelector: {path: metadata.name, value: trusted-certificates-example-connector}
+      - equal: {path: "spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name", value: trusted-certificates}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: does not create the shared Secret
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted.certificates: ""
+      global.trusted.certificates: shared
+    asserts:
+      - containsDocument: {kind: Secret, apiVersion: v1, any: true}
+        not: true
+
+  - it: mounts the certificates as a file
+    set:
+      settings.trustedCertificates: {mountPath: /etc/ssl/certs/ca.crt, mountPathEnv: CA_BUNDLE}
+      trusted.certificates: local
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: CA_BUNDLE, value: /etc/ssl/certs/ca.crt}]}
+        documentSelector: {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value: [{name: trusted-certificates-volume, mountPath: /etc/ssl/certs/ca.crt, subPath: ca.crt, readOnly: true}]
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: prefers an existing Secret
+    set:
+      settings.trustedCertificates.mountPath: /etc/ssl/certs/ca.crt
+      trusted: {certificates: local, existingSecret: {name: company-ca, key: bundle.pem}}
+      global.trusted.certificates: shared
+    asserts:
+      - containsDocument: {kind: Secret, apiVersion: v1, any: true}
+        not: true
+      - equal: {path: "spec.template.spec.volumes[0].secret.secretName", value: company-ca}
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: "spec.template.spec.containers[0].volumeMounts[0].subPath", value: bundle.pem}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: refuses the Secret of the chart as existing Secret
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted.existingSecret.name: trusted-certificates-example-connector
+    asserts:
+      - failedTemplate: {errorPattern: "trusted.existingSecret.name must differ"}
+
+  - it: refuses the key of an existing Secret without its name
+    set:
+      trusted.existingSecret: {name: "", key: bundle.pem}
+    asserts:
+      - failedTemplate: {errorPattern: "trusted.existingSecret needs a name beside the key"}
+
+  - it: refuses an existing Secret that is only a name
+    set:
+      trusted.existingSecret: company-ca
+    asserts:
+      - failedTemplate: {errorPattern: "trusted.existingSecret must have a name"}
+
+  - it: ignores the global certificates in a chart without the value
+    set:
+      global.trusted.certificates: shared
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].env"}
+        documentSelector: {path: kind, value: Deployment}
