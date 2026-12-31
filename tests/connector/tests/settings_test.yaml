@@ -122,6 +122,77 @@ tests:
           value: [{name: C, value: $(C)}, {name: A, value: "new $(B)"}, {name: B, value: $(A)}]
         documentSelector: {path: kind, value: Deployment}
 
+  # Kubernetes expands $(NAME) in a repeated variable to its earlier value.
+  - it: keeps the value that a variable of the same name extends
+    set:
+      noProxy: localhost
+      additionalEnv.variables: [{name: NO_PROXY, value: "$(NO_PROXY),vault.internal"}]
+      env: [{name: NO_PROXY, value: "$(NO_PROXY),$$(NO_PROXY),$(NO_PROXY)"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: NO_PROXY_PREVIOUS_1, value: localhost}
+            - {name: NO_PROXY_PREVIOUS_2, value: "$(NO_PROXY_PREVIOUS_1),vault.internal"}
+            - {name: NO_PROXY, value: "$(NO_PROXY_PREVIOUS_2),$$(NO_PROXY),$(NO_PROXY_PREVIOUS_2)"}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: keeps the value from the Secret that a variable of the same name extends
+    set:
+      settings.secret: {data: {user: admin}, env: [{name: USERNAME, key: user}]}
+      env: [{name: USERNAME, value: "$(USERNAME)@tenant"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: USERNAME_PREVIOUS_1
+        documentSelector: &deployment {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.key
+          value: user
+        documentSelector: *deployment
+      - equal:
+          path: spec.template.spec.containers[0].env[1]
+          value: {name: USERNAME, value: "$(USERNAME_PREVIOUS_1)@tenant"}
+        documentSelector: *deployment
+
+  - it: keeps an extended value apart from the other variables
+    set:
+      settings.env: [{name: A, value: a}, {name: A_PREVIOUS_1, value: own}]
+      env: [{name: A, value: "$(A)b"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: A_PREVIOUS_2, value: a}, {name: A, value: "$(A_PREVIOUS_2)b"}, {name: A_PREVIOUS_1, value: own}]
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: orders an extended value that refers to its own name
+    set:
+      settings.env: [{name: C, value: $(A)}, {name: A, value: $(A)}]
+      env: [{name: A, value: "$(A)b"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: A_PREVIOUS_1, value: $(A)}, {name: A, value: "$(A_PREVIOUS_1)b"}, {name: C, value: $(A)}]
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: replaces only whole references to an extended value
+    set:
+      settings.env: [{name: A, value: a}]
+      env: [{name: A, value: "$ $(A),$(prefix$(A)),$$(A)$$$(A)"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[1]
+          value: {name: A, value: "$ $(A_PREVIOUS_1),$(prefix$(A)),$$(A)$$$(A_PREVIOUS_1)"}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: drops an extended value when a later variable replaces it
+    set:
+      settings.env: [{name: A, value: a}]
+      env: [{name: A, value: "$(A)b"}, {name: A, value: c}]
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: A, value: c}]}
+        documentSelector: {path: kind, value: Deployment}
+
   - it: does not take an escaped reference for one
     set:
       settings.env: [{name: A, value: $$(B)}, {name: B, value: $(A)}]

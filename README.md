@@ -171,7 +171,7 @@ The values that the connector charts had before keep working. When both are set,
 | `additionalVolumes`, `additionalVolumeMounts` | `volumes` as a list |
 | `sidecarContainers` | `sidecars` |
 
-For the lists, both are rendered. In `env`, a variable replaces an older one with the same name.
+For the lists, both are rendered. In `env`, a variable replaces an older one with the same name. It can extend the value it replaces: `NO_PROXY` with the value `$(NO_PROXY),vault.internal` adds a host. The replaced value is then in the container as `NO_PROXY_PREVIOUS_1`.
 
 Helm removes a key that a user sets to `null`, and the templates cannot tell this from a chart without the key. A chart without `image.securityContext` gets the restricted security context, one without `serviceAccount.create` gets a ServiceAccount, and one without `httpProxy` does not get the global proxy. A chart that has these keys therefore sets `legacyValues` and `proxy` to `true`. Then `null` means not set, as before: no security context, no ServiceAccount, and the proxy of `global`.
 
