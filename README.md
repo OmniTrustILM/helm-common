@@ -178,14 +178,17 @@ spec:
 | `chart-lib.connector.networkPolicy`, `.podDisruptionBudget`, `.serviceMonitor`, `.registrationJob` | the context | The whole object, or nothing when the values do not enable it |
 | `chart-lib.connector.metadata` | `context`, `name`, optionally `labels` and `annotations` | Name, labels and annotations of an object |
 | `chart-lib.connector.podMetadata` | the context | Labels and annotations of the pod |
+| `chart-lib.connector.selectorLabels` | the root, `.` | The two labels for the selector of the workload and of the Service |
+| `chart-lib.connector.replicas` | the context | Number of replicas from the values, or nothing with autoscaling |
 | `chart-lib.connector.curlPodLabels` | `context`, `component` | Labels of a pod that the Service must not select, such as a test pod |
 
 These objects fit the workload of the chart under these conditions:
 
 - The pod has the labels of `chart-lib.connector.podMetadata`, and the Service those of `chart-lib.connector.metadata`. The objects select them by `app.kubernetes.io/name` and `app.kubernetes.io/instance`.
+- The selector of the Service matches the pod: use `chart-lib.connector.selectorLabels`.
 - The connector listens on `service.port`, and the Service publishes the same port under the name `http`.
 - The Service has the full name of the library, or the setting `names.service` holds its name.
-- A workload that can have 0 replicas takes the number from the value `replicas`, because the registration Job is left out for 0.
+- The workload takes its number of replicas from `chart-lib.connector.replicas`. The registration Job uses the same template and is left out for 0.
 
 Do not use `chart-lib.connector.metadata` in `volumeClaimTemplates`: its labels change with the chart version, and Kubernetes refuses a change of a claim template.
 
