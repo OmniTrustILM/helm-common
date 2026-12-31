@@ -5,6 +5,7 @@ package connector
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,41 +143,9 @@ func renderChart(t *testing.T, values, fullname string) map[string]client.Object
 func normalize(t *testing.T, object client.Object, conn *otilmv1alpha1.Connector) map[string]any {
 	switch object := object.(type) {
 	case *appsv1.Deployment:
-		if object.Spec.Strategy.Type == "" {
-			quarter := intstr.FromString("25%")
-			object.Spec.Strategy = appsv1.DeploymentStrategy{
-				Type:          appsv1.RollingUpdateDeploymentStrategyType,
-				RollingUpdate: &appsv1.RollingUpdateDeployment{MaxSurge: &quarter, MaxUnavailable: &quarter},
-			}
-		}
-		connector := &object.Spec.Template.Spec.Containers[0]
-		connector.Name = chartName
-		// The chart does not add the additional ports to the container.
-		connector.Ports = connector.Ports[:1]
-		// The API server sets these defaults when one of the two leaves them out.
-		connector.Ports[0].Protocol = corev1.ProtocolTCP
-		for _, variable := range connector.Env {
-			if variable.ValueFrom != nil && variable.ValueFrom.FieldRef != nil {
-				variable.ValueFrom.FieldRef.APIVersion = "v1"
-			}
-		}
-		pod := &object.Spec.Template.Spec
-		for _, container := range slices.Concat(pod.Containers, pod.InitContainers) {
-			if container.SecurityContext != nil && container.SecurityContext.Privileged == nil {
-				container.SecurityContext.Privileged = new(false)
-			}
-		}
+		normalizeDeployment(object)
 	case *networkingv1.NetworkPolicy:
-		// The operator refers to an additional port by the name it has in the container.
-		for _, rule := range object.Spec.Ingress {
-			for i := range rule.Ports {
-				for _, port := range conn.Spec.AdditionalPorts {
-					if rule.Ports[i].Port.StrVal == port.Name {
-						rule.Ports[i].Port = new(intstr.FromInt32(port.Port))
-					}
-				}
-			}
-		}
+		normalizeNetworkPolicy(object, conn)
 	}
 	raw, err := yaml.Marshal(object)
 	if err != nil {
@@ -190,30 +159,74 @@ func normalize(t *testing.T, object client.Object, conn *otilmv1alpha1.Connector
 		delete(plain, field)
 	}
 	delete(plain["metadata"].(map[string]any), "namespace")
-	return withoutIdentity(plain).(map[string]any)
+	removeIdentity(plain)
+	return plain
 }
 
-// withoutIdentity removes the labels and annotations that name the installer, and the maps left empty by that.
-func withoutIdentity(value any) any {
-	switch value := value.(type) {
-	case map[string]any:
-		for key, item := range value {
-			for _, prefix := range []string{"app.kubernetes.io/", "otilm.com/", "helm.sh/", "checksum/"} {
-				if strings.HasPrefix(key, prefix) {
-					delete(value, key)
-				}
-			}
-			item = withoutIdentity(item)
-			if labels, ok := item.(map[string]any); ok && len(labels) == 0 && (key == "labels" || key == "annotations" || key == "matchLabels" || key == "selector") {
-				delete(value, key)
-			} else if _, ok := value[key]; ok {
-				value[key] = item
-			}
-		}
-	case []any:
-		for i := range value {
-			value[i] = withoutIdentity(value[i])
+// normalizeDeployment also sets the defaults of the API server that one of the two leaves out.
+func normalizeDeployment(deployment *appsv1.Deployment) {
+	if deployment.Spec.Strategy.Type == "" {
+		quarter := intstr.FromString("25%")
+		deployment.Spec.Strategy = appsv1.DeploymentStrategy{
+			Type:          appsv1.RollingUpdateDeploymentStrategyType,
+			RollingUpdate: &appsv1.RollingUpdateDeployment{MaxSurge: &quarter, MaxUnavailable: &quarter},
 		}
 	}
-	return value
+	pod := &deployment.Spec.Template.Spec
+	connector := &pod.Containers[0]
+	connector.Name = chartName
+	// The chart does not add the additional ports to the container.
+	connector.Ports = connector.Ports[:1]
+	connector.Ports[0].Protocol = corev1.ProtocolTCP
+	for _, variable := range connector.Env {
+		if variable.ValueFrom != nil && variable.ValueFrom.FieldRef != nil {
+			variable.ValueFrom.FieldRef.APIVersion = "v1"
+		}
+	}
+	for _, container := range slices.Concat(pod.Containers, pod.InitContainers) {
+		if container.SecurityContext != nil && container.SecurityContext.Privileged == nil {
+			container.SecurityContext.Privileged = new(false)
+		}
+	}
+}
+
+// normalizeNetworkPolicy replaces the name of an additional port, which the operator uses, with its number.
+func normalizeNetworkPolicy(policy *networkingv1.NetworkPolicy, conn *otilmv1alpha1.Connector) {
+	numbers := map[string]int32{}
+	for _, port := range conn.Spec.AdditionalPorts {
+		numbers[port.Name] = port.Port
+	}
+	for _, rule := range policy.Spec.Ingress {
+		for i := range rule.Ports {
+			if number, ok := numbers[rule.Ports[i].Port.StrVal]; ok {
+				rule.Ports[i].Port = new(intstr.FromInt32(number))
+			}
+		}
+	}
+}
+
+// removeIdentity removes the labels and annotations that name the installer, and the maps left empty by that.
+func removeIdentity(value any) {
+	switch value := value.(type) {
+	case map[string]any:
+		maps.DeleteFunc(value, func(key string, item any) bool {
+			removeIdentity(item)
+			return isIdentity(key) || isEmptyMetadata(key, item)
+		})
+	case []any:
+		for _, item := range value {
+			removeIdentity(item)
+		}
+	}
+}
+
+func isIdentity(key string) bool {
+	return slices.ContainsFunc([]string{"app.kubernetes.io/", "otilm.com/", "helm.sh/", "checksum/"}, func(prefix string) bool {
+		return strings.HasPrefix(key, prefix)
+	})
+}
+
+func isEmptyMetadata(key string, value any) bool {
+	entries, ok := value.(map[string]any)
+	return ok && len(entries) == 0 && slices.Contains([]string{"labels", "annotations", "matchLabels", "selector"}, key)
 }
