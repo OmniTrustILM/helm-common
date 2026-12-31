@@ -119,6 +119,16 @@ tests:
             - {name: TENANT, value: a}
             - {name: PATH_PREFIX, value: "/$(TENANT)"}
 
+  - it: keeps the place of an override when its references are before it
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      settings.env: [{name: HOST, value: a}, {name: URL, value: "http://$(HOST)"}, {name: CALLBACK, value: "$(URL)/callback"}]
+      env: [{name: URL, value: "https://$(HOST)"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: HOST, value: a}, {name: URL, value: "https://$(HOST)"}, {name: CALLBACK, value: "$(URL)/callback"}]
+
   - it: mounts the temporary volume with a type under the name ephemeral
     documentSelector: {path: kind, value: Deployment}
     set:
@@ -139,6 +149,7 @@ tests:
     documentSelector: {path: kind, value: Deployment}
     set:
       tmp: {medium: Memory}
+      volumes: []
     asserts:
       - equal: {path: spec.template.spec.volumes, value: [{name: tmp, emptyDir: {medium: Memory}}]}
 

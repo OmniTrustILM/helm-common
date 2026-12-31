@@ -20,6 +20,16 @@ tests:
             - http://core:8080/api/v2/connector/register
             - '{"authType":"none","customAttributes":[],"name":"example","url":"http://RELEASE-NAME-example-connector.ilm.svc.cluster.local:8080","version":"v2"}'
 
+  - it: runs on the nodes of the connector
+    documentSelector: {path: kind, value: Job}
+    set:
+      nodeSelector: {pool: connectors}
+      tolerations: [{key: dedicated, operator: Exists}]
+      registration: {platformUrl: "http://core", name: example}
+    asserts:
+      - equal: {path: spec.template.spec.nodeSelector, value: {pool: connectors}}
+      - equal: {path: spec.template.spec.tolerations, value: [{key: dedicated, operator: Exists}]}
+
   - it: registers each version under its own name
     documentSelector: {path: kind, value: Job}
     set:

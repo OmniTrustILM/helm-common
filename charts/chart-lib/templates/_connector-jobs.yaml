@@ -1,5 +1,6 @@
 {{- /*
-Render the pod spec of a one-shot pod that runs a script in the curl image. It does not use the Kubernetes API.
+Render the pod spec of a one-shot pod that runs a script in the curl image. It does not use the Kubernetes API,
+and it runs on the nodes of the connector, because a hook without a node fails the release.
 */}}
 {{- define "chart-lib.connector.curlPodSpec" -}}
 {{- $curl := .context.root.Values.curl.image -}}
@@ -7,6 +8,12 @@ restartPolicy: Never
 automountServiceAccountToken: false
 {{- with include "chart-lib.connector.imagePullSecrets" (dict "root" .context.root "images" (list $curl)) }}
 {{ . }}
+{{- end }}
+{{- range $key := list "nodeSelector" "tolerations" }}
+{{- with index $.context.root.Values $key }}
+{{ $key }}:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
 {{- end }}
 containers:
   - name: curl

@@ -148,7 +148,8 @@ Return secretRefs and configMapRefs of the values as JSON: env, envFrom, volumes
 Return the variables of the connector as a JSON list. A later source overrides an earlier one: the settings of the
 chart, the values with an own key, additionalEnv.variables, env, then the keyed references. Each name is kept
 once, because server-side apply refuses a repeated one. Kubernetes expands $(NAME) only from the variables before
-it, so an override takes the first place of its name, or the last one when it refers to other variables itself.
+it, so an override takes the first place of its name, or the last one when it refers to a variable that is not
+before the first place.
 */}}
 {{- define "chart-lib.connector.env" -}}
 {{- $credentials := (include "chart-lib.connector.secretNames" . | fromJson).credentials -}}
@@ -173,7 +174,13 @@ it, so an override takes the first place of its name, or the last one when it re
 {{- range $index, $variable := $env -}}
 {{- $lastIndex := index $last $variable.name -}}
 {{- $override := index $env $lastIndex -}}
-{{- $place := ternary $lastIndex (index $first $variable.name) (contains "$(" (toString $override.value)) -}}
+{{- $place := index $first $variable.name -}}
+{{- range regexFindAll "\\$\\([^)]+\\)" (toString $override.value) -1 -}}
+{{- $reference := . | trimPrefix "$(" | trimSuffix ")" -}}
+{{- if and (hasKey $first $reference) (ge (index $first $reference) (index $first $variable.name)) -}}
+{{- $place = $lastIndex -}}
+{{- end -}}
+{{- end -}}
 {{- if eq $index $place -}}
 {{- $kept = append $kept $override -}}
 {{- end -}}

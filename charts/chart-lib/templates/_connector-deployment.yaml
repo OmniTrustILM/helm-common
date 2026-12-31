@@ -101,7 +101,8 @@ image.probes as a whole.
 
 {{- /*
 Return the writable /tmp of the chart as JSON, a volume without a mount, or empty. Its shape follows the values:
-volumes.ephemeral with a type, volumes.ephemeral with a medium, or tmp. A list in volumes replaces it.
+volumes.ephemeral with a type, volumes.ephemeral with a medium, or tmp. A list in volumes that is not empty
+replaces it.
 */}}
 {{- define "chart-lib.connector.temporaryVolume" -}}
 {{- $values := .root.Values -}}
@@ -110,7 +111,7 @@ volumes.ephemeral with a type, volumes.ephemeral with a medium, or tmp. A list i
 {{- if kindIs "map" $values.volumes -}}
 {{- $emptyDir = $values.volumes.ephemeral | default $emptyDir -}}
 {{- end -}}
-{{- if kindIs "slice" $values.volumes -}}
+{{- if and $values.volumes (kindIs "slice" $values.volumes) -}}
 {{- else if hasKey ($emptyDir | default dict) "type" -}}
 {{- $global := (($values.global | default dict).volumes | default dict).ephemeral | default dict -}}
 {{- $volume = include "chart-lib.volumes.ephemeral" (dict "volumes" $values.volumes "global" (dict "ephemeral" $global)) | fromYaml -}}
