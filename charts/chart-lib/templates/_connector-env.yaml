@@ -129,10 +129,10 @@ Return secretRefs and configMapRefs of the values as JSON: env, envFrom, volumes
 {{- with $items -}}
 {{- $_ := set $source "items" . -}}
 {{- end -}}
-{{- /* A volume name takes no dots and at most 63 characters, unlike the name of a Secret. The hash keeps changed names apart. */ -}}
+{{- /* A volume name takes no dots and at most 63 characters, unlike the name of a Secret. The other prefix and the hash keep a changed name apart from every other one. */ -}}
 {{- $volume := printf "%s-%s" (lower $kind.volume) $name -}}
 {{- if or (contains "." $volume) (gt (len $volume) 63) -}}
-{{- $volume = printf "%s-%s" ($volume | replace "." "-" | trunc 54) (sha256sum $name | trunc 8) -}}
+{{- $volume = printf "%s-%s" (printf "%sref-%s" (lower $kind.volume) $name | replace "." "-" | trunc 54) (sha256sum $name | trunc 8) -}}
 {{- end -}}
 {{- $volumes = append $volumes (dict "name" $volume $kind.volume $source) -}}
 {{- $mounts = append $mounts (dict "name" $volume "mountPath" (required (printf "%s %s of type volume needs a mountPath" $kind.list $name) $ref.mountPath) "readOnly" true) -}}

@@ -100,18 +100,18 @@ tests:
     set:
       secretRefs:
         - {name: example.tls, type: volume, mountPath: /a}
-        - {name: example-tls, type: volume, mountPath: /b}
+        - {name: example-tls-131db3df, type: volume, mountPath: /b}
       configMapRefs:
         - {name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, type: volume, mountPath: /c}
     asserts:
       - equal:
           path: spec.template.spec.volumes
           value:
-            - {name: secret-example-tls-131db3df, secret: {secretName: example.tls}}
-            - {name: secret-example-tls, secret: {secretName: example-tls}}
-            - {name: configmap-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-6bd5e503, configMap: {name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}
+            - {name: secretref-example-tls-131db3df, secret: {secretName: example.tls}}
+            - {name: secret-example-tls-131db3df, secret: {secretName: example-tls-131db3df}}
+            - {name: configmapref-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-6bd5e503, configMap: {name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}
         documentSelector: {path: kind, value: Deployment}
-      - equal: {path: "spec.template.spec.containers[0].volumeMounts[0].name", value: secret-example-tls-131db3df}
+      - equal: {path: "spec.template.spec.containers[0].volumeMounts[0].name", value: secretref-example-tls-131db3df}
         documentSelector: {path: kind, value: Deployment}
 
   - it: refuses a reference without a type
