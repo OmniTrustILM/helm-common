@@ -125,3 +125,17 @@ tests:
       volumes: [{name: a, mountPath: /a, emptyDir: {}, persistentVolumeClaim: {claimName: a}}]
     asserts:
       - failedTemplate: {errorPattern: "the volume a takes either emptyDir or persistentVolumeClaim"}
+
+  - it: keeps a pull secret name of digits or a boolean word a string, and names it once
+    set:
+      global.image.pullSecrets: ["12345", "true"]
+      image.pullSecrets: [12345]
+      curl.image: {registry: registry.example, repository: ilm, name: curl, tag: 1.0.0, pullSecrets: [12345]}
+      registration: {platformUrl: "http://core", name: example}
+    asserts:
+      - equal: {path: spec.template.spec.imagePullSecrets, value: [{name: "12345"}, {name: "true"}]}
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: spec.template.spec.imagePullSecrets, value: [{name: "12345"}, {name: "true"}]}
+        documentSelector: {path: kind, value: Job}
+      - equal: {path: spec.imagePullSecrets, value: [{name: "12345"}, {name: "true"}]}
+        documentSelector: {path: kind, value: Pod}

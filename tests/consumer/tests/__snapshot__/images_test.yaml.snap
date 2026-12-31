@@ -5,15 +5,15 @@ names a pull secret once, at its first position:
     pullSecrets: |-
       [
       imagePullSecrets:
-        - name: shared-cred
-        - name: global-cred
-        - name: app-cred
-        - name: sidecar-cred]
+        - name: "shared-cred"
+        - name: "global-cred"
+        - name: "app-cred"
+        - name: "sidecar-cred"]
     pullSecretsWithoutGlobal: |-
       [
       imagePullSecrets:
-        - name: app-cred
-        - name: shared-cred]
+        - name: "app-cred"
+        - name: "shared-cred"]
 prefers the global registry and repository, and collects every pull secret:
   1: |
     image: '[mirror.example.com/mirrored/app:1.2.3]'
@@ -21,13 +21,13 @@ prefers the global registry and repository, and collects every pull secret:
     pullSecrets: |-
       [
       imagePullSecrets:
-        - name: global-cred
-        - name: app-cred
-        - name: sidecar-cred]
+        - name: "global-cred"
+        - name: "app-cred"
+        - name: "sidecar-cred"]
     pullSecretsWithoutGlobal: |-
       [
       imagePullSecrets:
-        - name: app-cred]
+        - name: "app-cred"]
 uses the digest instead of the tag, and leaves out an empty repository:
   1: |
     image: '[registry.example.com/app@sha256:0123456789abcdef]'
