@@ -153,6 +153,40 @@ tests:
     asserts:
       - equal: {path: spec.template.spec.volumes, value: [{name: tmp, emptyDir: {medium: Memory}}]}
 
+  - it: keeps the temporary volume when all its fields are set to null
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      tmp: {}
+      volumes.ephemeral: null
+      global.volumes.ephemeral.type: memory
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: tmp, emptyDir: {}}]}
+      - equal: {path: "spec.template.spec.containers[0].volumeMounts", value: [{name: tmp, mountPath: /tmp}]}
+
+  - it: takes the global type of the temporary volume when the local one is set to null
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      volumes.ephemeral: {sizeLimit: 1Mi}
+      global.volumes.ephemeral: {type: memory, sizeLimit: 2Mi}
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: ephemeral, emptyDir: {medium: Memory, sizeLimit: 2Mi}}]}
+
+  - it: does not apply the global type to a temporary volume with a medium
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      volumes.ephemeral: {medium: "", sizeLimit: 64Mi}
+      global.volumes.ephemeral: {type: memory, sizeLimit: 2Mi}
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]}
+
+  - it: keeps a checksum annotation of the user
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      secret.data.KEY: value
+      podAnnotations: {checksum/secret: custom}
+    asserts:
+      - equal: {path: spec.template.metadata.annotations, value: {checksum/secret: custom}}
+
   - it: leaves the replicas to an autoscaler
     documentSelector: {path: kind, value: Deployment}
     set:

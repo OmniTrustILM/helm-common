@@ -19,10 +19,13 @@ Then run `helm dependency update` and call the helpers with `include`. The comme
 
 ### Upgrade from 2.1.0 or older
 
-Up to 2.1.0, a pull secret named both in `global.image.pullSecrets` and in the pull secrets of an image is rendered twice. If such a release was installed with Helm 3, or with Helm 4 and `--server-side=false`, the first upgrade to a chart with a newer library removes this pull secret from the live Deployment, although Helm reports success. To keep it, use Helm 4 with `--server-side=true` for this upgrade, or run the same upgrade twice. Then check the Deployment:
+Up to 2.1.0, a pull secret named both in `global.image.pullSecrets` and in the pull secrets of an image is rendered twice. If such a release was installed with Helm 3, or with Helm 4 and `--server-side=false`, the first upgrade to a chart with a newer library removes this pull secret from the live Deployment, although Helm reports success. The same happens to an environment variable that the old chart renders twice, when the chart moves to the [connector templates](#connector-charts-1): a variable in `global.additionalEnv.variables` and in `additionalEnv.variables`, or one that the chart sets itself and the values set again, such as `LOG_LEVEL`. The library cannot prevent this, because the upgrade removes the second entry by its name, and both have the same one.
+
+To keep these entries, use Helm 4 with `--server-side=true` for this upgrade, or run the same upgrade twice. Then check the Deployment:
 
 ```bash
 kubectl get deployment <name> -o jsonpath='{.spec.template.spec.imagePullSecrets}'
+kubectl set env deployment/<name> --list
 ```
 
 ## Helpers
@@ -115,12 +118,13 @@ database:
 | `containerName` | Name of the container and value of the label `otilm.com/connector`, by default the chart name. A chart that another chart uses under an alias needs it, see below |
 | `legacyValues` | `true` for a chart with `image.securityContext` and `serviceAccount.create` in its `values.yaml`, see [Values of older connector charts](#values-of-older-connector-charts) |
 | `proxy` | `true` for a chart with `httpProxy`, `httpsProxy` and `noProxy` in its `values.yaml` |
+| `strategy` | Update strategy that applies when the values have none, such as `type: Recreate` |
 | `env` | Variables of the connector |
 | `probePaths` | Default path of the `liveness`, `readiness` and `startup` probes |
 | `testPath` | Path that `helm test` requests, by default `/v2/health/readiness` |
 | `database.env` | `jdbc` sets `JDBC_URL`, `JDBC_USERNAME` and `JDBC_PASSWORD`; `fields` sets `DATABASE_HOST`, `DATABASE_PORT` and so on |
 | `database.usernameKey`, `database.passwordKey` | Keys of the JDBC credentials in the Secret, by default `username` and `password` |
-| `secret.data` | Further data of the Secret with the credentials |
+| `secret.data` | Further data of the Secret with the credentials, as text |
 | `secret.env` | Variables read from that Secret, a list of `name`, `key` and `optional` |
 | `trustedCertificates.fixedNames` | Keep the certificates in `trusted-certificates-<chart name>` and read the global ones from `trusted-certificates`, which another chart creates |
 | `trustedCertificates.env` | Variable with the certificates, by default `TRUSTED_CERTIFICATES` when they are not mounted |
@@ -140,7 +144,8 @@ The values have the names of the `Connector` resource of the [operator](https://
 - `additionalPorts` are added to the Service and the NetworkPolicy, not to the container.
 - `podLabels` can replace `app.kubernetes.io/component` and the `otilm.com` labels of the pod. In the operator, its own labels win. The selector labels cannot be replaced.
 - `healthCheck` has no effect, because the operator runs this check itself.
-- `registration` creates a Job that registers the connector after an install and an upgrade. It needs `curl.image` and supports only the authentication type `none`. `authAttributes`, `customAttributes` and `removeOnDelete` stop the render. A failed registration is written to the log of the Job and does not fail the release.
+- `registration` creates a Job that registers the connector with each install and upgrade. It needs `curl.image` and supports only the authentication type `none`. `authAttributes`, `customAttributes` and `removeOnDelete` stop the render. The address of the connector ends in `svc.cluster.local`, as in the operator.
+- A failed registration does not fail the release. Helm does not wait for the Job, so this also holds when its pod cannot start. Only with `--wait-for-jobs` does Helm wait, and then such a pod fails the release. The Job tries for up to 4 minutes and writes the result to its log. A connector that needs longer to start is registered with the next upgrade. Its name is new with each upgrade, so select its pod by the labels `app.kubernetes.io/component=registration` and `otilm.com/connector`.
 
 The values that only charts have:
 
@@ -210,11 +215,15 @@ The values that the connector charts had before keep working. When both are set,
 
 For the lists, both are rendered. In `env`, a variable replaces an older one with the same name. It can extend the value it replaces: `NO_PROXY` with the value `$(NO_PROXY),vault.internal` adds a host. The replaced value is then in the container as `NO_PROXY_PREVIOUS_1`.
 
-Helm removes a key that a user sets to `null`, and the templates cannot tell this from a chart without the key. A chart without `image.securityContext` gets the restricted security context, one without `serviceAccount.create` gets a ServiceAccount, and one without `httpProxy` does not get the global proxy. A chart that has these keys therefore sets `legacyValues` and `proxy` to `true`. Then `null` means not set, as before: no security context, no ServiceAccount, and the proxy of `global`.
+Each variable stands behind those it refers to with `$(NAME)`, so a reference gets the last value that the chart or the values give `NAME`. In the older charts, a reference before that value got an earlier one, for example from a ConfigMap. To refer to the earlier value, give the two variables different names.
+
+The username and the password in `database` and the setting `secret.data` take only UTF-8 text; other bytes are changed. Put such a value in a Secret of your own and use `existingSecret`.
+
+Helm removes a key that a user sets to `null`, and the templates cannot tell this from a chart without the key. A chart without `image.securityContext` gets the restricted security context, one without `serviceAccount.create` gets a ServiceAccount, and one without `httpProxy` does not get the global proxy. A chart that has these keys therefore sets `legacyValues` and `proxy` to `true`. Then `null` means not set, as before: no security context, no ServiceAccount, and the proxy of `global`. With `legacyValues`, an empty `image.pullPolicy` is left to Kubernetes, as before.
 
 A chart that has `image.securityContext` in its values keeps its security contexts as they are. Once `securityContext` has a field, every container, sidecars and init containers included, gets a context that meets the restricted Pod Security Standard, as with the operator.
 
-The update strategy comes only from `strategy`. A chart that needs `Recreate` sets it in its `values.yaml`.
+The update strategy comes from `strategy`. A chart that needs `Recreate` also has it in the setting `strategy`, because `helm upgrade --reuse-values` does not read a new default of `values.yaml`.
 
 ## Test
 

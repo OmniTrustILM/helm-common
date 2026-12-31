@@ -34,7 +34,7 @@ Return the settings of the calling chart as JSON. Settings that are not YAML or 
   "probePaths" (list "liveness" "readiness" "startup")
   "secret" (list "data" "env")
   "trustedCertificates" (list "env" "fixedNames" "mountPath" "mountPathEnv") -}}
-{{- $known := concat (keys $groups) (list "automountServiceAccountToken" "containerName" "env" "legacyValues" "proxy" "testPath") -}}
+{{- $known := concat (keys $groups) (list "automountServiceAccountToken" "containerName" "env" "legacyValues" "proxy" "strategy" "testPath") -}}
 {{- include "chart-lib.connector.refuseUnknown" (list "" $settings $known) -}}
 {{- range $group, $keys := $groups -}}
 {{- include "chart-lib.connector.refuseUnknown" (list (printf "%s." $group) (index $settings $group) $keys) -}}

@@ -1,6 +1,6 @@
 {{- /*
 Render the pod spec of a one-shot pod that runs a script in the curl image. It does not use the Kubernetes API,
-and it runs on the nodes of the connector, because a hook without a node fails the release.
+and it runs on the nodes of the connector, because the cluster may have no other node for it.
 */}}
 {{- define "chart-lib.connector.curlPodSpec" -}}
 {{- $curl := .context.root.Values.curl.image -}}
@@ -104,11 +104,25 @@ Return the bodies of the registration requests as a JSON list of strings, one fo
 {{- toJson $requests -}}
 {{- end -}}
 
+{{- define "chart-lib.connector.registrationPod" -}}
+metadata:
+  labels:
+    {{- include "chart-lib.connector.curlPodLabels" (dict "context" .context "component" "registration") | nindent 4 }}
+  {{- with include "chart-lib.connector.fill" (list .context.root.Values.commonAnnotations) | fromJson }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- include "chart-lib.connector.curlPodSpec" . | nindent 2 }}
+{{- end -}}
+
 {{- /*
-Register the connector after an install and an upgrade. The platform refuses a name, or a URL and version, that it
+Register the connector with each install and upgrade. The platform refuses a name, or a URL and version, that it
 already holds with 409, so a repeated run changes nothing. A registration that fails is reported in the log of the
-Job and does not fail the release; the retries end before the default hook timeout of Helm, 5 minutes. A connector
-without replicas is not registered, because the platform calls the connector first.
+Job and does not fail the release. The Job is not a hook, because Helm waits for a hook and fails the release when
+its pod cannot start. A Job cannot be changed, so its name has a hash of the revision and the content; the next
+upgrade removes the previous one. The retries end before the default timeout of Helm, 5 minutes, which counts with
+--wait-for-jobs. A connector without replicas is not registered, because the platform calls the connector first.
 */}}
 {{- define "chart-lib.connector.registrationJob" -}}
 {{- if and .root.Values.registration (ne (include "chart-lib.connector.replicas" .) "0") -}}
@@ -119,7 +133,7 @@ without replicas is not registered, because the platform calls the connector fir
 {{- $url := printf "%s/v2/connector/register" (trimSuffix "/" .root.Values.registration.platformUrl) -}}
 {{- $script := `platform=$1
 shift
-deadline=$(( $(date +%s) + 150 ))
+deadline=$(( $(date +%s) + 240 ))
 for request in "$@"; do
   while true; do
     answer=$(curl --silent --show-error --max-time 10 --write-out '\n%{http_code}' \
@@ -137,19 +151,15 @@ for request in "$@"; do
     sleep 5
   done
 done` -}}
+{{- $template := include "chart-lib.connector.registrationPod" (dict "context" . "script" $script "args" (concat (list "register" $url) $requests)) -}}
+{{- $hash := printf "%d %s" (int64 .root.Release.Revision) $template | sha256sum | trunc 8 }}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  {{- $hooks := dict "helm.sh/hook" "post-install,post-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation" }}
-  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (printf "%s-register" (include "chart-lib.connector.fullname" .root | trunc 54 | trimSuffix "-")) "annotations" $hooks) | nindent 2 }}
+  {{- include "chart-lib.connector.metadata" (dict "context" . "name" (printf "%s-register-%s" (include "chart-lib.connector.fullname" .root | trunc 45 | trimSuffix "-") $hash)) | nindent 2 }}
 spec:
   backoffLimit: 0
-  ttlSecondsAfterFinished: 3600
   template:
-    metadata:
-      labels:
-        {{- include "chart-lib.connector.curlPodLabels" (dict "context" . "component" "registration") | nindent 8 }}
-    spec:
-      {{- include "chart-lib.connector.curlPodSpec" (dict "context" . "script" $script "args" (concat (list "register" $url) $requests)) | nindent 6 }}
+    {{- $template | nindent 4 }}
 {{- end }}
 {{- end -}}

@@ -57,6 +57,15 @@ tests:
       - notExists: {path: "spec.ingress[0].from"}
         documentSelector: {path: kind, value: NetworkPolicy}
 
+  - it: keeps a port name that YAML reads as a boolean a string
+    documentSelector: {path: kind, value: NetworkPolicy}
+    set:
+      networkPolicy.enabled: true
+      additionalPorts: [{name: admin, port: 9001, targetPort: "off", ingressFrom: [{podSelector: {}}]}]
+    asserts:
+      - equal: {path: "spec.ingress[0].ports[1].port", value: "off"}
+      - equal: {path: "spec.ingress[1].ports[0].port", value: "off"}
+
   - it: refuses an egress that is not a list
     set:
       networkPolicy: {enabled: true, egress: {to: []}}
