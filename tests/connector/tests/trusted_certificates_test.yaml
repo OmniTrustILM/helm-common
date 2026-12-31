@@ -68,6 +68,12 @@ tests:
     asserts:
       - failedTemplate: {errorPattern: "trusted.existingSecret.name must differ"}
 
+  - it: refuses the key of an existing Secret without its name
+    set:
+      trusted.existingSecret: {name: "", key: bundle.pem}
+    asserts:
+      - failedTemplate: {errorPattern: "trusted.existingSecret needs a name beside the key"}
+
   - it: refuses an existing Secret that is only a name
     set:
       trusted.existingSecret: company-ca

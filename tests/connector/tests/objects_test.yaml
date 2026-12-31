@@ -42,6 +42,13 @@ tests:
       - equal: {path: spec.egress, value: []}
         documentSelector: *policy
 
+  - it: keeps the pods of the namespace with an empty list of replacement sources
+    set:
+      networkPolicy: {enabled: true, ingress: [], ingressFrom: [{ipBlock: {cidr: 10.0.0.0/8}}]}
+    asserts:
+      - equal: {path: "spec.ingress[0].from", value: [{podSelector: {}}, {ipBlock: {cidr: 10.0.0.0/8}}]}
+        documentSelector: {path: kind, value: NetworkPolicy}
+
   - it: admits every source when the chart sets none
     set:
       settings.networkPolicy.ingressFrom: []
@@ -89,11 +96,22 @@ tests:
     asserts:
       - failedTemplate: {errorPattern: "probes.liveness needs a path"}
 
-  - it: mounts a Secret with a dot in its name
+  - it: gives the volumes of Secrets and ConfigMaps valid and distinct names
     set:
-      secretRefs: [{name: example.tls, type: volume, mountPath: /etc/tls}]
+      secretRefs:
+        - {name: example.tls, type: volume, mountPath: /a}
+        - {name: example-tls, type: volume, mountPath: /b}
+      configMapRefs:
+        - {name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, type: volume, mountPath: /c}
     asserts:
-      - equal: {path: spec.template.spec.volumes, value: [{name: secret-example-tls, secret: {secretName: example.tls}}]}
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - {name: secret-example-tls-131db3df, secret: {secretName: example.tls}}
+            - {name: secret-example-tls, secret: {secretName: example-tls}}
+            - {name: configmap-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-6bd5e503, configMap: {name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: "spec.template.spec.containers[0].volumeMounts[0].name", value: secret-example-tls-131db3df}
         documentSelector: {path: kind, value: Deployment}
 
   - it: refuses a reference without a type

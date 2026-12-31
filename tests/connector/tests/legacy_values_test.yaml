@@ -103,7 +103,21 @@ tests:
       additionalEnv: [{name: A, value: old}, {name: B, value: b}]
       env: [{name: A, value: new}]
     asserts:
-      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: B, value: b}, {name: A, value: new}]}
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: A, value: new}, {name: B, value: b}]}
+
+  - it: keeps the variables expandable when one is overridden
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      settings.env: [{name: HOST, value: old}, {name: PATH_PREFIX, value: /old}, {name: URL, value: "http://$(HOST)"}]
+      env: [{name: HOST, value: new}, {name: TENANT, value: a}, {name: PATH_PREFIX, value: "/$(TENANT)"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: HOST, value: new}
+            - {name: URL, value: "http://$(HOST)"}
+            - {name: TENANT, value: a}
+            - {name: PATH_PREFIX, value: "/$(TENANT)"}
 
   - it: mounts the temporary volume with a type under the name ephemeral
     documentSelector: {path: kind, value: Deployment}

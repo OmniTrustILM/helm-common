@@ -129,8 +129,11 @@ Return secretRefs and configMapRefs of the values as JSON: env, envFrom, volumes
 {{- with $items -}}
 {{- $_ := set $source "items" . -}}
 {{- end -}}
-{{- /* The name of a volume takes no dots and at most 63 characters, unlike the name of a Secret. */ -}}
-{{- $volume := printf "%s-%s" (lower $kind.volume) $name | replace "." "-" | trunc 63 | trimSuffix "-" -}}
+{{- /* A volume name takes no dots and at most 63 characters, unlike the name of a Secret. The hash keeps changed names apart. */ -}}
+{{- $volume := printf "%s-%s" (lower $kind.volume) $name -}}
+{{- if or (contains "." $volume) (gt (len $volume) 63) -}}
+{{- $volume = printf "%s-%s" ($volume | replace "." "-" | trunc 54) (sha256sum $name | trunc 8) -}}
+{{- end -}}
 {{- $volumes = append $volumes (dict "name" $volume $kind.volume $source) -}}
 {{- $mounts = append $mounts (dict "name" $volume "mountPath" (required (printf "%s %s of type volume needs a mountPath" $kind.list $name) $ref.mountPath) "readOnly" true) -}}
 {{- else -}}
@@ -144,7 +147,8 @@ Return secretRefs and configMapRefs of the values as JSON: env, envFrom, volumes
 {{- /*
 Return the variables of the connector as a JSON list. A later source overrides an earlier one: the settings of the
 chart, the values with an own key, additionalEnv.variables, env, then the keyed references. Each name is kept
-once, because server-side apply refuses a repeated one.
+once, because server-side apply refuses a repeated one. Kubernetes expands $(NAME) only from the variables before
+it, so an override takes the first place of its name, or the last one when it refers to other variables itself.
 */}}
 {{- define "chart-lib.connector.env" -}}
 {{- $credentials := (include "chart-lib.connector.secretNames" . | fromJson).credentials -}}
@@ -157,14 +161,21 @@ once, because server-side apply refuses a repeated one.
 {{- $additional := include "chart-lib.connector.additionalEnv" . | fromJson -}}
 {{- $env = concat $env (include "chart-lib.connector.list" (dict "root" .root "parts" $additional.variables) | fromJsonArray) -}}
 {{- $env = concat $env (.root.Values.env | default list) (include "chart-lib.connector.references" . | fromJson).env -}}
+{{- $first := dict -}}
 {{- $last := dict -}}
 {{- range $index, $variable := $env -}}
+{{- if not (hasKey $first $variable.name) -}}
+{{- $_ := set $first $variable.name $index -}}
+{{- end -}}
 {{- $_ := set $last $variable.name $index -}}
 {{- end -}}
 {{- $kept := list -}}
 {{- range $index, $variable := $env -}}
-{{- if eq $index (index $last $variable.name) -}}
-{{- $kept = append $kept $variable -}}
+{{- $lastIndex := index $last $variable.name -}}
+{{- $override := index $env $lastIndex -}}
+{{- $place := ternary $lastIndex (index $first $variable.name) (contains "$(" (toString $override.value)) -}}
+{{- if eq $index $place -}}
+{{- $kept = append $kept $override -}}
 {{- end -}}
 {{- end -}}
 {{- toJson $kept -}}

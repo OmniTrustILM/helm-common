@@ -132,7 +132,7 @@ An unknown setting, or an unknown key in one of these groups, stops the render.
 
 The values have the names of the `Connector` resource of the [operator](https://github.com/OmniTrustILM/operator): `image`, `service`, `additionalPorts`, `replicas`, `strategy`, `resources`, `securityContext`, `podLabels`, `podAnnotations`, `commonLabels`, `commonAnnotations`, `probes`, `env`, `secretRefs`, `configMapRefs`, `volumes`, `lifecycle`, `metrics`, `nodeSelector`, `tolerations`, `initContainers`, `sidecars`, `affinity`, `serviceAccount`, `networkPolicy` and `registration`. Not every field behaves as in the operator:
 
-- `networkPolicy.enabled` is off by default. `networkPolicy.ingress` replaces the sources that are always admitted, and `networkPolicy.egress` takes a list of egress rules.
+- `networkPolicy.enabled` is off by default. `networkPolicy.ingress` replaces the sources that are always admitted, unless it is empty, and `networkPolicy.egress` takes a list of egress rules.
 - `additionalPorts` are added to the Service and the NetworkPolicy, not to the container.
 - `healthCheck` has no effect, because the operator runs this check itself.
 - `registration` creates a Job that registers the connector after an install and an upgrade. It needs `curl.image` and supports only the authentication type `none`. `authAttributes`, `customAttributes` and `removeOnDelete` stop the render. A failed registration is written to the log of the Job and does not fail the release.
