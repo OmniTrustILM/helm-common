@@ -150,7 +150,8 @@ Return the variables of the connector as a JSON list. A later source overrides a
 chart, the values with an own key, additionalEnv.variables, env, then the keyed references. Each name is kept
 once, at its first place, because server-side apply refuses a repeated one. Kubernetes expands $(NAME) only from
 the variables before it, so a variable moves behind those it refers to. Variables that refer to each other in a
-circle come last. $$ is an escaped $ and starts no reference.
+circle come last. $$ is an escaped $ and starts no reference. When a variable refers to its own name, it extends the
+one it overrides, which stays under the name NAME_PREVIOUS_1, NAME_PREVIOUS_2 and so on.
 */}}
 {{- define "chart-lib.connector.env" -}}
 {{- $credentials := (include "chart-lib.connector.secretNames" . | fromJson).credentials -}}
@@ -164,12 +165,29 @@ circle come last. $$ is an escaped $ and starts no reference.
 {{- $env = concat $env (include "chart-lib.connector.list" (dict "root" .root "parts" $additional.variables) | fromJsonArray) -}}
 {{- $env = concat $env (.root.Values.env | default list) (include "chart-lib.connector.references" . | fromJson).env -}}
 {{- $values := dict -}}
+{{- $previous := dict -}}
 {{- range $env -}}
-{{- $_ := set $values .name . -}}
+{{- $variable := . -}}
+{{- $reference := printf "$(%s)" .name -}}
+{{- if and (hasKey $values .name) (has $reference (regexFindAll "\\$\\$|\\$\\([^)]+\\)" (toString .value) -1)) -}}
+{{- $extended := index $previous .name | default list -}}
+{{- $name := printf "%s_PREVIOUS_%d" .name (len $extended | add1) -}}
+{{- $earlier := set (deepCopy (index $values .name)) "name" $name -}}
+{{- $_ := set $previous .name (append $extended $earlier) -}}
+{{- $_ := set $values $name $earlier -}}
+{{- $value := .value | replace "$$" "\x00" | replace $reference (printf "$(%s)" $name) | replace "\x00" "$$" -}}
+{{- $variable = set (deepCopy .) "value" $value -}}
+{{- else -}}
+{{- $_ := unset $previous .name -}}
+{{- end -}}
+{{- $_ := set $values .name $variable -}}
 {{- end -}}
 {{- $sorted := list -}}
 {{- $done := dict -}}
 {{- $pending := $env -}}
+{{- range $previous -}}
+{{- $pending = concat . $pending -}}
+{{- end -}}
 {{- range $values -}}
 {{- $waiting := list -}}
 {{- range $pending -}}
