@@ -40,13 +40,13 @@ Return the secret names from the values, each name once
 
 {{- if .global }}
   {{- range .global.image.pullSecrets -}}
-    {{- $pullSecrets = append $pullSecrets . -}}
+    {{- $pullSecrets = append $pullSecrets (. | quote) -}}
   {{- end -}}
 {{- end -}}
 
 {{- range .images -}}
   {{- range .pullSecrets -}}
-    {{- $pullSecrets = append $pullSecrets . -}}
+    {{- $pullSecrets = append $pullSecrets (. | quote) -}}
   {{- end -}}
 {{- end -}}
 
