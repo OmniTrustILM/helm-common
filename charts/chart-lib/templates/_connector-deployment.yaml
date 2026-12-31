@@ -116,7 +116,7 @@ replaces it.
 {{- $emptyDir := $values.tmp -}}
 {{- $global := dict -}}
 {{- if and (kindIs "map" $values.volumes) (kindIs "map" $values.volumes.ephemeral) -}}
-{{- $emptyDir = $values.volumes.ephemeral -}}
+{{- $emptyDir = $values.volumes.ephemeral | default $emptyDir | default dict -}}
 {{- $global = (($values.global | default dict).volumes | default dict).ephemeral | default dict -}}
 {{- end -}}
 {{- if and $values.volumes (kindIs "slice" $values.volumes) -}}

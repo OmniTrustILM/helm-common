@@ -153,6 +153,14 @@ tests:
     asserts:
       - equal: {path: spec.template.spec.volumes, value: [{name: tmp, emptyDir: {medium: Memory}}]}
 
+  - it: mounts the temporary volume of tmp when volumes.ephemeral is empty
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      tmp: {medium: Memory, sizeLimit: 64Mi}
+      volumes.ephemeral: {}
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: tmp, emptyDir: {medium: Memory, sizeLimit: 64Mi}}]}
+
   - it: keeps the temporary volume when all its fields are set to null
     documentSelector: {path: kind, value: Deployment}
     set:
