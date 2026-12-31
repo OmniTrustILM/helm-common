@@ -129,6 +129,13 @@ tests:
       - equal: {path: "spec.template.spec.containers[0].env", value: [{name: A, value: $$(B)}, {name: B, value: $(A)}]}
         documentSelector: {path: kind, value: Deployment}
 
+  - it: takes the name in a reference as it is
+    set:
+      settings.env: [{name: B, value: $(A)}, {name: A, value: "literal $(B$$)"}]
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: A, value: "literal $(B$$)"}, {name: B, value: $(A)}]}
+        documentSelector: {path: kind, value: Deployment}
+
   - it: lets the proxy of the values win over one from the Secret of the chart
     set:
       settings.secret: {data: {proxy: http://secret}, env: [{name: HTTP_PROXY, key: proxy}]}

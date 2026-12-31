@@ -175,7 +175,7 @@ circle come last. $$ is an escaped $ and starts no reference.
 {{- range $pending -}}
 {{- $variable := index $values .name -}}
 {{- $ready := true -}}
-{{- range regexFindAll "\\$\\([^)]+\\)" (toString $variable.value | replace "$$" "") -1 -}}
+{{- range regexFindAll "\\$\\$|\\$\\([^)]+\\)" (toString $variable.value) -1 -}}
 {{- $reference := . | trimPrefix "$(" | trimSuffix ")" -}}
 {{- if and (hasKey $values $reference) (ne $reference $variable.name) (not (hasKey $done $reference)) -}}
 {{- $ready = false -}}
