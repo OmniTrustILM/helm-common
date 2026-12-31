@@ -42,7 +42,8 @@ or from existingSecret.
 
 {{- /*
 Return the variables for the trusted certificates, tracing and the outbound proxy as a JSON list. A chart gets
-only those whose keys are in its values, so a global value does not reach a connector that cannot use it.
+only those whose keys are in its values, so a global value does not reach a connector that cannot use it. The
+setting proxy stands for the keys of the proxy, which Helm removes when they are set to null.
 */}}
 {{- define "chart-lib.connector.sharedVariables" -}}
 {{- $env := list -}}
@@ -70,7 +71,7 @@ only those whose keys are in its values, so a global value does not reach a conn
 {{- $env = append $env (dict "name" "TRACING_SAMPLING_PROBABILITY" "value" (toString $probability)) -}}
 {{- end -}}
 {{- range $name, $key := dict "HTTP_PROXY" "httpProxy" "HTTPS_PROXY" "httpsProxy" "NO_PROXY" "noProxy" -}}
-{{- if hasKey $values $key -}}
+{{- if or $.settings.proxy (hasKey $values $key) -}}
 {{- with include "chart-lib.connector.globalValue" (dict "root" $.root "key" $key) -}}
 {{- $env = append $env (dict "name" $name "value" .) -}}
 {{- end -}}
@@ -147,9 +148,9 @@ Return secretRefs and configMapRefs of the values as JSON: env, envFrom, volumes
 {{- /*
 Return the variables of the connector as a JSON list. A later source overrides an earlier one: the settings of the
 chart, the values with an own key, additionalEnv.variables, env, then the keyed references. Each name is kept
-once, because server-side apply refuses a repeated one. Kubernetes expands $(NAME) only from the variables before
-it, so an override takes the first place of its name, or the last one when it refers to a variable that is not
-before the first place.
+once, at its first place, because server-side apply refuses a repeated one. Kubernetes expands $(NAME) only from
+the variables before it, so a variable moves behind those it refers to. Variables that refer to each other in a
+circle come last. $$ is an escaped $ and starts no reference.
 */}}
 {{- define "chart-lib.connector.env" -}}
 {{- $credentials := (include "chart-lib.connector.secretNames" . | fromJson).credentials -}}
@@ -162,30 +163,41 @@ before the first place.
 {{- $additional := include "chart-lib.connector.additionalEnv" . | fromJson -}}
 {{- $env = concat $env (include "chart-lib.connector.list" (dict "root" .root "parts" $additional.variables) | fromJsonArray) -}}
 {{- $env = concat $env (.root.Values.env | default list) (include "chart-lib.connector.references" . | fromJson).env -}}
-{{- $first := dict -}}
-{{- $last := dict -}}
-{{- range $index, $variable := $env -}}
-{{- if not (hasKey $first $variable.name) -}}
-{{- $_ := set $first $variable.name $index -}}
+{{- $values := dict -}}
+{{- range $env -}}
+{{- $_ := set $values .name . -}}
 {{- end -}}
-{{- $_ := set $last $variable.name $index -}}
-{{- end -}}
-{{- $kept := list -}}
-{{- range $index, $variable := $env -}}
-{{- $lastIndex := index $last $variable.name -}}
-{{- $override := index $env $lastIndex -}}
-{{- $place := index $first $variable.name -}}
-{{- range regexFindAll "\\$\\([^)]+\\)" (toString $override.value) -1 -}}
+{{- $sorted := list -}}
+{{- $done := dict -}}
+{{- $pending := $env -}}
+{{- range $values -}}
+{{- $waiting := list -}}
+{{- range $pending -}}
+{{- $variable := index $values .name -}}
+{{- $ready := true -}}
+{{- range regexFindAll "\\$\\$|\\$\\([^)]+\\)" (toString $variable.value) -1 -}}
 {{- $reference := . | trimPrefix "$(" | trimSuffix ")" -}}
-{{- if and (hasKey $first $reference) (ge (index $first $reference) (index $first $variable.name)) -}}
-{{- $place = $lastIndex -}}
+{{- if and (hasKey $values $reference) (ne $reference $variable.name) (not (hasKey $done $reference)) -}}
+{{- $ready = false -}}
 {{- end -}}
 {{- end -}}
-{{- if eq $index $place -}}
-{{- $kept = append $kept $override -}}
+{{- if hasKey $done $variable.name -}}
+{{- else if $ready -}}
+{{- $sorted = append $sorted $variable -}}
+{{- $_ := set $done $variable.name true -}}
+{{- else -}}
+{{- $waiting = append $waiting $variable -}}
 {{- end -}}
 {{- end -}}
-{{- toJson $kept -}}
+{{- $pending = $waiting -}}
+{{- end -}}
+{{- range $pending -}}
+{{- if not (hasKey $done .name) -}}
+{{- $sorted = append $sorted . -}}
+{{- $_ := set $done .name true -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $sorted -}}
 {{- end -}}
 
 {{- define "chart-lib.connector.envFrom" -}}

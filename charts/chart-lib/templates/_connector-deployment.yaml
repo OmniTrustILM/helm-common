@@ -1,10 +1,11 @@
 {{- /*
 Return "true" when the containers get the security context the operator sets: the values have a securityContext
-that is not empty, or they have no image.securityContext. Otherwise the security contexts of the values are rendered as they are.
+that is not empty, or the chart has no image.securityContext. Otherwise the security contexts of the values are
+rendered as they are.
 */}}
 {{- define "chart-lib.connector.hardened" -}}
 {{- $values := .root.Values -}}
-{{- if or $values.securityContext (not (hasKey ($values.image | default dict) "securityContext")) -}}
+{{- if or $values.securityContext (not (or .settings.legacyValues (hasKey ($values.image | default dict) "securityContext"))) -}}
 true
 {{- end -}}
 {{- end -}}
@@ -67,7 +68,7 @@ Return containers of the values as a JSON list, with the restricted security con
 
 {{- /*
 Return a probe as JSON, empty when it is disabled. A block in probes replaces the default probe and the one in
-image.probes as a whole.
+image.probes as a whole. A number that is a string, as --set-string gives it, becomes a number.
 */}}
 {{- define "chart-lib.connector.probe" -}}
 {{- $values := .context.root.Values -}}
@@ -95,6 +96,11 @@ image.probes as a whole.
 {{- end -}}
 {{- else -}}
 {{- $probe = include "chart-lib.connector.fill" (list $handler (omit $default "path")) | fromJson -}}
+{{- end -}}
+{{- range $key, $value := $probe -}}
+{{- if and (kindIs "string" $value) (regexMatch "^0*[0-9]{1,10}$" $value) -}}
+{{- $_ := set $probe $key (regexReplaceAll "^0+([0-9])" $value "${1}" | int64) -}}
+{{- end -}}
 {{- end -}}
 {{- toJson $probe -}}
 {{- end -}}
@@ -188,11 +194,15 @@ change inside an existing Secret is not seen.
 {{- toJson $checksums -}}
 {{- end -}}
 
+{{- /*
+The labels of podLabels win over all but the selector labels, so a pod keeps the component it had in an older chart.
+*/}}
 {{- define "chart-lib.connector.podMetadata" -}}
 {{- $values := .root.Values -}}
-{{- $labels := print (include "chart-lib.connector.selectorLabels" .root) "\n" (include "chart-lib.connector.identityLabels" .root) | fromYaml -}}
+{{- $selector := include "chart-lib.connector.selectorLabels" .root | fromYaml -}}
+{{- $identity := include "chart-lib.connector.identityLabels" . | fromYaml -}}
 labels:
-  {{- include "chart-lib.connector.fill" (list $labels $values.podLabels $values.commonLabels) | fromJson | toYaml | nindent 2 }}
+  {{- include "chart-lib.connector.fill" (list $selector $values.podLabels $identity $values.commonLabels) | fromJson | toYaml | nindent 2 }}
 {{- with include "chart-lib.connector.fill" (list (include "chart-lib.connector.checksums" . | fromJson) $values.podAnnotations $values.commonAnnotations) | fromJson }}
 annotations:
   {{- toYaml . | nindent 2 }}

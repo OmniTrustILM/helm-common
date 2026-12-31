@@ -112,7 +112,9 @@ database:
 | Setting | Meaning |
 |---|---|
 | `names` | Names of the objects that differ from the full name: `deployment`, `service`, `secret`, `networkPolicy`, `podDisruptionBudget` |
-| `containerName` | Name of the container, by default the chart name |
+| `containerName` | Name of the container and value of the label `otilm.com/connector`, by default the chart name. A chart that another chart uses under an alias needs it, see below |
+| `legacyValues` | `true` for a chart with `image.securityContext` and `serviceAccount.create` in its `values.yaml`, see [Values of older connector charts](#values-of-older-connector-charts) |
+| `proxy` | `true` for a chart with `httpProxy`, `httpsProxy` and `noProxy` in its `values.yaml` |
 | `env` | Variables of the connector |
 | `probePaths` | Default path of the `liveness`, `readiness` and `startup` probes |
 | `testPath` | Path that `helm test` requests, by default `/v2/health/readiness` |
@@ -128,12 +130,15 @@ database:
 
 An unknown setting, or an unknown key in one of these groups, stops the render.
 
+Helm gives the alias of a dependency as the chart name. Without `containerName`, the container and the label get the alias, and Kubernetes refuses a container name with capital letters such as `exampleConnector`.
+
 ### Values
 
 The values have the names of the `Connector` resource of the [operator](https://github.com/OmniTrustILM/operator): `image`, `service`, `additionalPorts`, `replicas`, `strategy`, `resources`, `securityContext`, `podLabels`, `podAnnotations`, `commonLabels`, `commonAnnotations`, `probes`, `env`, `secretRefs`, `configMapRefs`, `volumes`, `lifecycle`, `metrics`, `nodeSelector`, `tolerations`, `initContainers`, `sidecars`, `affinity`, `serviceAccount`, `networkPolicy` and `registration`. Not every field behaves as in the operator:
 
 - `networkPolicy.enabled` is off by default. `networkPolicy.ingress` replaces the sources that are always admitted, unless it is empty, and `networkPolicy.egress` takes a list of egress rules.
 - `additionalPorts` are added to the Service and the NetworkPolicy, not to the container.
+- `podLabels` can replace `app.kubernetes.io/component` and the `otilm.com` labels of the pod. In the operator, its own labels win. The selector labels cannot be replaced.
 - `healthCheck` has no effect, because the operator runs this check itself.
 - `registration` creates a Job that registers the connector after an install and an upgrade. It needs `curl.image` and supports only the authentication type `none`. `authAttributes`, `customAttributes` and `removeOnDelete` stop the render. A failed registration is written to the log of the Job and does not fail the release.
 
@@ -148,7 +153,7 @@ The values that only charts have:
 | `curl.image` | Image of the registration Job and of the test pod; without it there is no test pod |
 | `global.*` | Values shared by the charts of a release; they win over the values of the chart, and lists are joined |
 
-A chart reads the global proxy and the global trusted certificates only when its own `values.yaml` has the keys `httpProxy`, `httpsProxy`, `noProxy` or `trusted`.
+A chart reads the global proxy and the global trusted certificates only when its own `values.yaml` has the keys `httpProxy`, `httpsProxy`, `noProxy` or `trusted`. The setting `proxy` stands for the three keys of the proxy.
 
 ### Values of older connector charts
 
@@ -168,19 +173,23 @@ The values that the connector charts had before keep working. When both are set,
 
 For the lists, both are rendered. In `env`, a variable replaces an older one with the same name.
 
+Helm removes a key that a user sets to `null`, and the templates cannot tell this from a chart without the key. A chart without `image.securityContext` gets the restricted security context, one without `serviceAccount.create` gets a ServiceAccount, and one without `httpProxy` does not get the global proxy. A chart that has these keys therefore sets `legacyValues` and `proxy` to `true`. Then `null` means not set, as before: no security context, no ServiceAccount, and the proxy of `global`.
+
 A chart that has `image.securityContext` in its values keeps its security contexts as they are. Once `securityContext` has a field, every container, sidecars and init containers included, gets a context that meets the restricted Pod Security Standard, as with the operator.
 
 The update strategy comes only from `strategy`. A chart that needs `Recreate` sets it in its `values.yaml`.
 
 ## Test
 
-[`tests/consumer`](tests/consumer) is a chart that calls every helper except the connector templates. [`tests/connector`](tests/connector) is a connector chart. The tests need the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin:
+[`tests/consumer`](tests/consumer) is a chart that calls every helper except the connector templates. [`tests/connector`](tests/connector) is a connector chart, and [`tests/alias`](tests/alias) has it as a dependency under an alias. The tests need the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin:
 
 ```bash
 helm dependency update tests/consumer
 helm unittest --strict tests/consumer
 helm dependency update tests/connector
 helm unittest --strict tests/connector
+helm dependency update tests/alias
+helm unittest --strict tests/alias
 ```
 
 [`tests/operator`](tests/operator) renders the same input with the connector templates and with the builders of the operator, and compares the objects. It needs Go and a checkout of the operator:

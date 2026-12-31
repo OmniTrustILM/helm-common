@@ -36,6 +36,8 @@ jobs:
           helm unittest --strict tests/consumer
           helm dependency update tests/connector
           helm unittest --strict tests/connector
+          helm dependency update tests/alias
+          helm unittest --strict tests/alias
 
       - name: Check that every snapshot is committed
         # helm-unittest writes a missing snapshot and passes.

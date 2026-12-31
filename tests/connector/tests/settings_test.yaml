@@ -15,6 +15,8 @@ tests:
         documentSelector: {path: kind, value: Deployment}
       - equal: {path: "spec.template.spec.containers[0].name", value: old}
         documentSelector: {path: kind, value: Deployment}
+      - equal: {path: 'metadata.labels["otilm.com/connector"]', value: old}
+        documentSelector: {path: kind, value: Deployment}
       - equal: {path: metadata.name, value: old-service}
         documentSelector: {path: kind, value: Service}
       - matchRegex: {path: "spec.containers[0].args[1]", pattern: "^http://old-service:8080/v2/health/readiness$"}
@@ -36,12 +38,118 @@ tests:
       - matchRegex: {path: "spec.containers[0].args[1]", pattern: ":8080/v1$"}
         documentSelector: {path: kind, value: Pod}
 
-  - it: puts the variables of the chart first
+  - it: puts the variables of the chart before those of the values
     set:
       settings.env: [{name: PORT, value: "8080"}, {name: LEVEL, value: INFO}]
       env: [{name: LEVEL, value: DEBUG}]
     asserts:
       - equal: {path: "spec.template.spec.containers[0].env", value: [{name: PORT, value: "8080"}, {name: LEVEL, value: DEBUG}]}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: hardens the containers and creates the ServiceAccount when their values are missing
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation", value: false}
+        documentSelector: {path: kind, value: Deployment}
+      - containsDocument: {kind: ServiceAccount, apiVersion: v1, any: true}
+        documentSelector: {path: kind, value: ServiceAccount}
+
+  # Helm removes a key that is set to null, so these tests do not have the keys.
+  - it: reads the missing keys of a chart with the older values as not set
+    set:
+      settings.legacyValues: true
+      serviceAccount.annotations: {a: b}
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].securityContext"}
+        documentSelector: &deployment {path: kind, value: Deployment}
+      - notExists: {path: spec.template.spec.securityContext}
+        documentSelector: *deployment
+      - equal: {path: spec.template.spec.serviceAccountName, value: default}
+        documentSelector: *deployment
+      - hasDocuments: {count: 3}
+
+  - it: keeps securityContext and serviceAccount.create in a chart with the older values
+    set:
+      settings.legacyValues: true
+      securityContext.runAsUser: 10001
+      serviceAccount: {create: true, name: own}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation", value: false}
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: metadata.name, value: own}
+        documentSelector: {path: kind, value: ServiceAccount}
+
+  - it: sets the global proxy without the local values when the chart uses a proxy
+    set:
+      settings.proxy: true
+      global: {httpProxy: "http://proxy", noProxy: localhost}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: HTTP_PROXY, value: "http://proxy"}, {name: NO_PROXY, value: localhost}]}
+        documentSelector: {path: kind, value: Deployment}
+
+  # Kubernetes expands $(NAME) only from the variables before it.
+  - it: puts a database variable after the one it refers to
+    set:
+      settings.database.env: fields
+      database: {schema: $(DATABASE_NAME), sslMode: require}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env[2].name", value: DATABASE_NAME}
+        documentSelector: &deployment {path: kind, value: Deployment}
+      - equal: {path: "spec.template.spec.containers[0].env[6]", value: {name: DATABASE_SCHEMA, value: $(DATABASE_NAME)}}
+        documentSelector: *deployment
+
+  - it: puts variables after those they refer to, in every direction between the sources
+    set:
+      settings.env: [{name: OPTS, value: "$(HTTPS_PROXY)"}, {name: PROXY_HOST, value: proxy}]
+      httpProxy: http://$(PROXY_HOST)
+      httpsProxy: $(HTTP_PROXY)
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: PROXY_HOST, value: proxy}
+            - {name: HTTP_PROXY, value: "http://$(PROXY_HOST)"}
+            - {name: HTTPS_PROXY, value: $(HTTP_PROXY)}
+            - {name: OPTS, value: $(HTTPS_PROXY)}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: keeps each variable once when they refer to themselves or to each other
+    set:
+      settings.env: [{name: A, value: $(B)}, {name: B, value: $(A)}, {name: C, value: "$(C)"}]
+      env: [{name: A, value: "new $(B)"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: C, value: $(C)}, {name: A, value: "new $(B)"}, {name: B, value: $(A)}]
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: does not take an escaped reference for one
+    set:
+      settings.env: [{name: A, value: $$(B)}, {name: B, value: $(A)}]
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: A, value: $$(B)}, {name: B, value: $(A)}]}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: takes the name in a reference as it is
+    set:
+      settings.env: [{name: B, value: $(A)}, {name: A, value: "literal $(B$$)"}]
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: A, value: "literal $(B$$)"}, {name: B, value: $(A)}]}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: lets the proxy of the values win over one from the Secret of the chart
+    set:
+      settings.secret: {data: {proxy: http://secret}, env: [{name: HTTP_PROXY, key: proxy}]}
+      httpProxy: http://custom
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: HTTP_PROXY, value: http://custom}]}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: lets the values with an own key win over the variables of the chart
+    set:
+      settings.env: [{name: OTEL_SERVICE_NAME, value: default}]
+      otel.serviceName: custom
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: OTEL_SERVICE_NAME, value: custom}]}
         documentSelector: {path: kind, value: Deployment}
 
   - it: refuses an unknown setting
