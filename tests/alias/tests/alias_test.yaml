@@ -1,0 +1,24 @@
+suite: connector chart under an alias
+templates:
+  - charts/exampleConnector/templates/connector.yaml
+set:
+  exampleConnector:
+    image: {repository: registry.example/connector}
+    curl: {image: {repository: registry.example/curl}}
+    settings: {containerName: example-connector}
+    nameOverride: example-connector
+tests:
+  - it: names the container and the connector as the setting says
+    asserts:
+      - equal: {path: metadata.name, value: RELEASE-NAME-example-connector}
+        documentSelector: {path: kind, value: ServiceAccount}
+      - equal: {path: "spec.template.spec.containers[0].name", value: example-connector}
+        documentSelector: &deployment {path: kind, value: Deployment}
+      - equal: {path: 'spec.template.metadata.labels["otilm.com/connector"]', value: example-connector}
+        documentSelector: *deployment
+      - equal: {path: 'metadata.labels["otilm.com/connector"]', value: example-connector}
+        documentSelector: *deployment
+      - equal: {path: 'metadata.labels["otilm.com/connector"]', value: example-connector}
+        documentSelector: {path: kind, value: Service}
+      - equal: {path: 'metadata.labels["otilm.com/connector"]', value: example-connector}
+        documentSelector: {path: kind, value: Pod}

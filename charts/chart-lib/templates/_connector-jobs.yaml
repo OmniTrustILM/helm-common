@@ -47,7 +47,7 @@ true
 Labels of a one-shot pod: without the selector labels, because the Service would send requests to it.
 */}}
 {{- define "chart-lib.connector.curlPodLabels" -}}
-{{- $labels := include "chart-lib.connector.managedLabels" .context.root | fromYaml -}}
+{{- $labels := include "chart-lib.connector.managedLabels" .context | fromYaml -}}
 {{- $all := include "chart-lib.connector.fill" (list (dict "app.kubernetes.io/component" .component) $labels .context.root.Values.commonLabels) | fromJson -}}
 {{- omit $all "app.kubernetes.io/name" "app.kubernetes.io/instance" | toYaml -}}
 {{- end -}}

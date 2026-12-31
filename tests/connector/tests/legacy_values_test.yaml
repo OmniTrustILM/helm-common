@@ -189,3 +189,43 @@ tests:
     asserts:
       - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 1000000}
       - equal: {path: spec.template.spec.securityContext.runAsUser, value: 1000660000}
+
+  - it: renders probe numbers that are strings as numbers
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      image.probes.liveness: {enabled: true, initialDelaySeconds: "20", timeoutSeconds: "5", failureThreshold: "0"}
+      probes.startup: {path: /started, periodSeconds: "9"}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value: {httpGet: {path: /v2/health/liveness, port: 8080}, initialDelaySeconds: 20, timeoutSeconds: 5, failureThreshold: 0}
+      - equal: {path: "spec.template.spec.containers[0].startupProbe", value: {httpGet: {path: /started, port: 8080}, periodSeconds: 9}}
+
+  - it: leaves a probe number that is not one to Kubernetes, which refuses it
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      image.probes.liveness: {enabled: true, periodSeconds: often, initialDelaySeconds: "9223372036854775808"}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].livenessProbe.periodSeconds", value: often}
+      - equal: {path: "spec.template.spec.containers[0].livenessProbe.initialDelaySeconds", value: "9223372036854775808"}
+
+  - it: lets podLabels set the identity labels of the pod, but not the selector labels
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      podLabels:
+        app.kubernetes.io/component: vault
+        otilm.com/connector: custom
+        otilm.com/installation: custom
+        app.kubernetes.io/name: other
+        app.kubernetes.io/instance: other
+      commonLabels: {app.kubernetes.io/component: common}
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/component: vault
+            otilm.com/connector: custom
+            otilm.com/installation: custom
+            app.kubernetes.io/name: example-connector
+            app.kubernetes.io/instance: RELEASE-NAME
+      - equal: {path: 'metadata.labels["app.kubernetes.io/component"]', value: connector}

@@ -34,7 +34,7 @@ Return the settings of the calling chart as JSON. Settings that are not YAML or 
   "probePaths" (list "liveness" "readiness" "startup")
   "secret" (list "data" "env")
   "trustedCertificates" (list "env" "fixedNames" "mountPath" "mountPathEnv") -}}
-{{- $known := concat (keys $groups) (list "automountServiceAccountToken" "containerName" "env" "testPath") -}}
+{{- $known := concat (keys $groups) (list "automountServiceAccountToken" "containerName" "env" "legacyValues" "proxy" "testPath") -}}
 {{- include "chart-lib.connector.refuseUnknown" (list "" $settings $known) -}}
 {{- range $group, $keys := $groups -}}
 {{- include "chart-lib.connector.refuseUnknown" (list (printf "%s." $group) (index $settings $group) $keys) -}}
@@ -129,9 +129,13 @@ Return the name of an object: the one in the settings under names, else the full
 {{- end -}}
 {{- end -}}
 
+{{- /*
+Return "true" when the chart creates the ServiceAccount. Without create it does, except in a chart with the older
+values, where a missing key is one that was set to null.
+*/}}
 {{- define "chart-lib.connector.serviceAccountCreated" -}}
 {{- $serviceAccount := .root.Values.serviceAccount | default dict -}}
-{{- if or (not (hasKey $serviceAccount "create")) $serviceAccount.create -}}
+{{- if or $serviceAccount.create (not (or .settings.legacyValues (hasKey $serviceAccount "create"))) -}}
 true
 {{- end -}}
 {{- end -}}
@@ -147,20 +151,21 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 
 {{- /*
 Labels of the pod and of every object. They are not part of a selector, which cannot change after the install.
+The name of the connector follows containerName, because Helm gives the alias of a dependency as the chart name.
 */}}
 {{- define "chart-lib.connector.identityLabels" -}}
 app.kubernetes.io/component: connector
-otilm.com/connector: {{ .Chart.Name | quote }}
-otilm.com/installation: {{ .Release.Name | quote }}
+otilm.com/connector: {{ .settings.containerName | default .root.Chart.Name | quote }}
+otilm.com/installation: {{ .root.Release.Name | quote }}
 {{- end -}}
 
 {{- define "chart-lib.connector.managedLabels" -}}
-helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" | quote }}
-{{- with .Chart.AppVersion }}
+helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" | quote }}
+{{- with .root.Chart.AppVersion }}
 app.kubernetes.io/version: {{ . | quote }}
 {{- end }}
-app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
-{{ include "chart-lib.connector.selectorLabels" . }}
+app.kubernetes.io/managed-by: {{ .root.Release.Service | quote }}
+{{ include "chart-lib.connector.selectorLabels" .root }}
 {{ include "chart-lib.connector.identityLabels" . }}
 {{- end -}}
 
@@ -171,7 +176,7 @@ Render the metadata of an object. Its own labels and annotations win over the co
 {{- $root := .context.root -}}
 name: {{ .name | quote }}
 labels:
-  {{- include "chart-lib.connector.fill" (list (.labels | default dict) (include "chart-lib.connector.managedLabels" $root | fromYaml) $root.Values.commonLabels) | fromJson | toYaml | nindent 2 }}
+  {{- include "chart-lib.connector.fill" (list (.labels | default dict) (include "chart-lib.connector.managedLabels" .context | fromYaml) $root.Values.commonLabels) | fromJson | toYaml | nindent 2 }}
 {{- with include "chart-lib.connector.fill" (list (.annotations | default dict) $root.Values.commonAnnotations) | fromJson }}
 annotations:
   {{- toYaml . | nindent 2 }}

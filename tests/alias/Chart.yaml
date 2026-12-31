@@ -1,0 +1,10 @@
+apiVersion: v2
+name: example-platform
+description: Test chart that has the connector chart as a dependency under an alias
+type: application
+version: 0.0.0
+dependencies:
+  - name: example-connector
+    alias: exampleConnector
+    version: 0.0.0
+    repository: file://../connector
