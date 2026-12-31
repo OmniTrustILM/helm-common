@@ -155,6 +155,36 @@ tests:
           value: {name: USERNAME, value: "$(USERNAME_PREVIOUS_1)@tenant"}
         documentSelector: *deployment
 
+  - it: keeps an extended value apart from the other variables
+    set:
+      settings.env: [{name: A, value: a}, {name: A_PREVIOUS_1, value: own}]
+      env: [{name: A, value: "$(A)b"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: A_PREVIOUS_2, value: a}, {name: A, value: "$(A_PREVIOUS_2)b"}, {name: A_PREVIOUS_1, value: own}]
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: orders an extended value that refers to its own name
+    set:
+      settings.env: [{name: C, value: $(A)}, {name: A, value: $(A)}]
+      env: [{name: A, value: "$(A)b"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: A_PREVIOUS_1, value: $(A)}, {name: A, value: "$(A_PREVIOUS_1)b"}, {name: C, value: $(A)}]
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: replaces only whole references to an extended value
+    set:
+      settings.env: [{name: A, value: a}]
+      env: [{name: A, value: "$ $(A),$(prefix$(A)),$$(A)$$$(A)"}]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[1]
+          value: {name: A, value: "$ $(A_PREVIOUS_1),$(prefix$(A)),$$(A)$$$(A_PREVIOUS_1)"}
+        documentSelector: {path: kind, value: Deployment}
+
   - it: drops an extended value when a later variable replaces it
     set:
       settings.env: [{name: A, value: a}]

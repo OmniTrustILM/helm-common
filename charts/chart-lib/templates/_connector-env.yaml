@@ -166,16 +166,30 @@ one it overrides, which stays under the name NAME_PREVIOUS_1, NAME_PREVIOUS_2 an
 {{- $env = concat $env (.root.Values.env | default list) (include "chart-lib.connector.references" . | fromJson).env -}}
 {{- $values := dict -}}
 {{- $previous := dict -}}
+{{- /* Every name in use, with the name that the variable had in the values. */ -}}
+{{- $names := dict -}}
+{{- range $env -}}
+{{- $_ := set $names .name .name -}}
+{{- end -}}
 {{- range $env -}}
 {{- $variable := . -}}
 {{- $reference := printf "$(%s)" .name -}}
 {{- if and (hasKey $values .name) (has $reference (regexFindAll "\\$\\$|\\$\\([^)]+\\)" (toString .value) -1)) -}}
-{{- $extended := index $previous .name | default list -}}
-{{- $name := printf "%s_PREVIOUS_%d" .name (len $extended | add1) -}}
+{{- $name := "" -}}
+{{- range $index := until (len $names | add1 | int) -}}
+{{- $free := printf "%s_PREVIOUS_%d" $variable.name (add1 $index) -}}
+{{- if not (or $name (hasKey $names $free)) -}}
+{{- $name = $free -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $names $name .name -}}
 {{- $earlier := set (deepCopy (index $values .name)) "name" $name -}}
-{{- $_ := set $previous .name (append $extended $earlier) -}}
+{{- $_ := set $previous .name (append (index $previous .name | default list) $earlier) -}}
 {{- $_ := set $values $name $earlier -}}
-{{- $value := .value | replace "$$" "\x00" | replace $reference (printf "$(%s)" $name) | replace "\x00" "$$" -}}
+{{- $value := "" -}}
+{{- range regexFindAll "\\$\\$|\\$\\([^)]+\\)|[^$]+|\\$" .value -1 -}}
+{{- $value = printf "%s%s" $value (eq . $reference | ternary (printf "$(%s)" $name) .) -}}
+{{- end -}}
 {{- $variable = set (deepCopy .) "value" $value -}}
 {{- else -}}
 {{- $_ := unset $previous .name -}}
@@ -195,7 +209,7 @@ one it overrides, which stays under the name NAME_PREVIOUS_1, NAME_PREVIOUS_2 an
 {{- $ready := true -}}
 {{- range regexFindAll "\\$\\$|\\$\\([^)]+\\)" (toString $variable.value) -1 -}}
 {{- $reference := . | trimPrefix "$(" | trimSuffix ")" -}}
-{{- if and (hasKey $values $reference) (ne $reference $variable.name) (not (hasKey $done $reference)) -}}
+{{- if and (hasKey $values $reference) (ne $reference (index $names $variable.name)) (not (hasKey $done $reference)) -}}
 {{- $ready = false -}}
 {{- end -}}
 {{- end -}}
