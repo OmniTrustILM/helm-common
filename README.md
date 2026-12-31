@@ -155,6 +155,40 @@ The values that only charts have:
 
 A chart reads the global proxy and the global trusted certificates only when its own `values.yaml` has the keys `httpProxy`, `httpsProxy`, `noProxy` or `trusted`. The setting `proxy` stands for the three keys of the proxy.
 
+### A chart with its own workload
+
+The library renders only a Deployment. A chart that needs another workload, such as a StatefulSet, keeps its own template for the workload, and for every other object that the library does not render as needed. For the rest, it includes single templates of the library instead of `chart-lib.connector`. This example shows only the parts that come from the library:
+
+```yaml
+{{- $context := dict "root" . "settings" (include "chart-lib.connector.settings" (list . "example-connector.settings") | fromJson) }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "chart-lib.connector.metadata" (dict "context" $context "name" "example") | nindent 2 }}
+spec:
+  template:
+    metadata:
+      {{- include "chart-lib.connector.podMetadata" $context | nindent 6 }}
+---
+{{ include "chart-lib.connector.networkPolicy" $context }}
+```
+
+| Template | Argument | Result |
+|---|---|---|
+| `chart-lib.connector.networkPolicy`, `.podDisruptionBudget`, `.serviceMonitor`, `.registrationJob` | the context | The whole object, or nothing when the values do not enable it |
+| `chart-lib.connector.metadata` | `context`, `name`, optionally `labels` and `annotations` | Name, labels and annotations of an object |
+| `chart-lib.connector.podMetadata` | the context | Labels and annotations of the pod |
+| `chart-lib.connector.curlPodLabels` | `context`, `component` | Labels of a pod that the Service must not select, such as a test pod |
+
+These objects fit the workload of the chart under these conditions:
+
+- The pod has the labels of `chart-lib.connector.podMetadata`, and the Service those of `chart-lib.connector.metadata`. The objects select them by `app.kubernetes.io/name` and `app.kubernetes.io/instance`.
+- The connector listens on `service.port`, and the Service publishes the same port under the name `http`.
+- The Service has the full name of the library, or the setting `names.service` holds its name.
+- A workload that can have 0 replicas takes the number from the value `replicas`, because the registration Job is left out for 0.
+
+Do not use `chart-lib.connector.metadata` in `volumeClaimTemplates`: its labels change with the chart version, and Kubernetes refuses a change of a claim template.
+
 ### Values of older connector charts
 
 The values that the connector charts had before keep working. When both are set, the new one wins. An empty map or list counts as not set.
