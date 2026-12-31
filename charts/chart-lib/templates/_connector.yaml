@@ -1,0 +1,203 @@
+{{- /*
+Render the objects of a connector chart. The second element of the list is optional: the name of a template
+of the calling chart that returns the settings of the connector as YAML. The README lists the settings and
+the values.
+
+Example:
+{{ include "chart-lib.connector" (list . "example-connector.settings") }}
+*/}}
+{{- define "chart-lib.connector" -}}
+{{- $context := dict "root" (first .) "settings" (include "chart-lib.connector.settings" . | fromJson) -}}
+{{- range list "serviceAccount" "secrets" "service" "deployment" "networkPolicy" "podDisruptionBudget" "serviceMonitor" "registrationJob" "testPod" }}
+{{- with include (printf "chart-lib.connector.%s" .) $context | trim }}
+---
+{{ . }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+Return the settings of the calling chart as JSON. Settings that are not YAML or not known stop the render.
+*/}}
+{{- define "chart-lib.connector.settings" -}}
+{{- $settings := dict -}}
+{{- if gt (len .) 1 -}}
+{{- $settings = include (index . 1) (first .) | fromYaml -}}
+{{- with $settings.Error -}}
+{{- fail (printf "%s is not valid YAML: %s" (index $ 1) .) -}}
+{{- end -}}
+{{- end -}}
+{{- $groups := dict
+  "database" (list "env" "passwordKey" "usernameKey")
+  "names" (list "deployment" "networkPolicy" "podDisruptionBudget" "secret" "service")
+  "networkPolicy" (list "ingressFrom")
+  "probePaths" (list "liveness" "readiness" "startup")
+  "secret" (list "data" "env")
+  "trustedCertificates" (list "env" "fixedNames" "mountPath" "mountPathEnv") -}}
+{{- $known := concat (keys $groups) (list "automountServiceAccountToken" "containerName" "env" "testPath") -}}
+{{- include "chart-lib.connector.refuseUnknown" (list "" $settings $known) -}}
+{{- range $group, $keys := $groups -}}
+{{- include "chart-lib.connector.refuseUnknown" (list (printf "%s." $group) (index $settings $group) $keys) -}}
+{{- end -}}
+{{- toJson $settings -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.refuseUnknown" -}}
+{{- $known := index . 2 | sortAlpha -}}
+{{- range $name := keys (index . 1 | default dict) | sortAlpha -}}
+{{- if not (has $name $known) -}}
+{{- fail (printf "unknown connector setting %q, known are: %s" (print (first $) $name) (join ", " $known)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- /*
+Merge a list of maps to JSON. The first map that has a key wins, also with an empty value; null is no value.
+*/}}
+{{- define "chart-lib.connector.fill" -}}
+{{- $filled := dict -}}
+{{- range . -}}
+{{- range $key, $value := . -}}
+{{- if not (or (hasKey $filled $key) (kindIs "invalid" $value)) -}}
+{{- $_ := set $filled $key $value -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $filled -}}
+{{- end -}}
+
+{{- /*
+Join lists of the values to one JSON list, with the templates inside them rendered.
+*/}}
+{{- define "chart-lib.connector.list" -}}
+{{- $root := .root -}}
+{{- $items := list -}}
+{{- range .parts -}}
+{{- if . -}}
+{{- range tpl (toYaml .) $root | fromYamlArray -}}
+{{- if not (kindIs "map" .) -}}
+{{- fail (printf "expected a list of objects in the values, got: %v" .) -}}
+{{- end -}}
+{{- $items = append $items . -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $items -}}
+{{- end -}}
+
+{{- /*
+Join the global and the local list of a key of the values, for example additionalVolumes, to a JSON list.
+*/}}
+{{- define "chart-lib.connector.globalList" -}}
+{{- $values := .root.Values -}}
+{{- include "chart-lib.connector.list" (dict "root" .root "parts" (list (index ($values.global | default dict) .key) (index $values .key))) -}}
+{{- end -}}
+
+{{- /*
+Return a value that global sets for all charts of a release, else the value of the chart.
+*/}}
+{{- define "chart-lib.connector.globalValue" -}}
+{{- $values := .root.Values -}}
+{{- index ($values.global | default dict) .key | default (index $values .key) | default "" -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.fullname" -}}
+{{- $name := .Values.nameOverride | default .Chart.Name -}}
+{{- if .Values.fullnameOverride -}}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else if contains $name .Release.Name -}}
+{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{- /*
+Return the name of an object: the one in the settings under names, else the full name with the suffix.
+*/}}
+{{- define "chart-lib.connector.objectName" -}}
+{{- $names := .context.settings.names | default dict -}}
+{{- index $names .object | default (printf "%s%s" (include "chart-lib.connector.fullname" .context.root) (.suffix | default "")) -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.serviceAccountName" -}}
+{{- $serviceAccount := .root.Values.serviceAccount | default dict -}}
+{{- if include "chart-lib.connector.serviceAccountCreated" . -}}
+{{- $serviceAccount.name | default (include "chart-lib.connector.fullname" .root) -}}
+{{- else -}}
+{{- $serviceAccount.name | default "default" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.serviceAccountCreated" -}}
+{{- $serviceAccount := .root.Values.serviceAccount | default dict -}}
+{{- if or (not (hasKey $serviceAccount "create")) $serviceAccount.create -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.port" -}}
+{{- (.root.Values.service | default dict).port | default 8080 | int -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.selectorLabels" -}}
+app.kubernetes.io/name: {{ .Values.nameOverride | default .Chart.Name | trunc 63 | trimSuffix "-" | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
+{{- end -}}
+
+{{- /*
+Labels of the pod and of every object. They are not part of a selector, which cannot change after the install.
+*/}}
+{{- define "chart-lib.connector.identityLabels" -}}
+app.kubernetes.io/component: connector
+otilm.com/connector: {{ .Chart.Name | quote }}
+otilm.com/installation: {{ .Release.Name | quote }}
+{{- end -}}
+
+{{- define "chart-lib.connector.managedLabels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" | quote }}
+{{- with .Chart.AppVersion }}
+app.kubernetes.io/version: {{ . | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+{{ include "chart-lib.connector.selectorLabels" . }}
+{{ include "chart-lib.connector.identityLabels" . }}
+{{- end -}}
+
+{{- /*
+Render the metadata of an object. Its own labels and annotations win over the common ones of the values.
+*/}}
+{{- define "chart-lib.connector.metadata" -}}
+{{- $root := .context.root -}}
+name: {{ .name | quote }}
+labels:
+  {{- include "chart-lib.connector.fill" (list (.labels | default dict) (include "chart-lib.connector.managedLabels" $root | fromYaml) $root.Values.commonLabels) | fromJson | toYaml | nindent 2 }}
+{{- with include "chart-lib.connector.fill" (list (.annotations | default dict) $root.Values.commonAnnotations) | fromJson }}
+annotations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+Return the image reference: registry, repository and name joined, whichever are set. The tag defaults to the
+appVersion. The global registry and repository apply only to an image with a name, because without one the
+repository holds the whole path.
+*/}}
+{{- define "chart-lib.connector.image" -}}
+{{- $image := .image -}}
+{{- $global := dict -}}
+{{- if $image.name -}}
+{{- $global = (.root.Values.global | default dict).image | default dict -}}
+{{- end -}}
+{{- $path := list ($global.registry | default $image.registry) ($global.repository | default $image.repository) $image.name | compact | join "/" -}}
+{{- if $image.digest -}}
+{{- printf "%s@%s" $path $image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $path ($image.tag | default .root.Chart.AppVersion | toString) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.imagePullSecrets" -}}
+{{- $global := (.root.Values.global | default dict).image | default dict -}}
+{{- include "chart-lib.images.pullSecrets" (dict "images" .images "global" (dict "image" $global)) | trim -}}
+{{- end -}}

@@ -1,0 +1,185 @@
+{{- /*
+Return a variable that reads a key of a Secret, as JSON.
+*/}}
+{{- define "chart-lib.connector.secretVariable" -}}
+{{- $selector := dict "name" .secret "key" .key -}}
+{{- if .optional -}}
+{{- $_ := set $selector "optional" true -}}
+{{- end -}}
+{{- dict "name" .name "valueFrom" (dict "secretKeyRef" $selector) | toJson -}}
+{{- end -}}
+
+{{- /*
+Return the variables of the database connection as a JSON list. The credentials come from the chart's own Secret
+or from existingSecret.
+*/}}
+{{- define "chart-lib.connector.databaseVariables" -}}
+{{- $env := list -}}
+{{- with .settings.database -}}
+{{- $credentials := (include "chart-lib.connector.secretNames" $ | fromJson).credentials -}}
+{{- $keys := dict -}}
+{{- if eq (include "chart-lib.connector.databaseEnv" .) "jdbc" -}}
+{{- $global := ($.root.Values.global | default dict).database | default dict -}}
+{{- $local := include "chart-lib.connector.fill" (list $.root.Values.database (dict "type" "postgresql")) | fromJson -}}
+{{- $values := dict "database" $local "global" (dict "database" (include "chart-lib.connector.fill" (list $global (dict "pgBouncer" dict)) | fromJson)) -}}
+{{- $env = append $env (dict "name" "JDBC_URL" "value" (include "chart-lib.util.format.jdbcUrl" (list (dict "Values" $values) "?characterEncoding=UTF-8"))) -}}
+{{- $keys = dict "JDBC_USERNAME" (.usernameKey | default "username") "JDBC_PASSWORD" (.passwordKey | default "password") -}}
+{{- else -}}
+{{- $keys = dict "DATABASE_HOST" "database_host" "DATABASE_PORT" "database_port" "DATABASE_NAME" "database_name" "DATABASE_USER" "database_user" "DATABASE_PASSWORD" "database_password" -}}
+{{- range $name, $key := dict "DATABASE_SCHEMA" "schema" "DATABASE_SSL_MODE" "sslMode" -}}
+{{- $local := $.root.Values.database | default dict -}}
+{{- if hasKey $local $key -}}
+{{- $env = append $env (dict "name" $name "value" (index $local $key | toString)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- range $name, $key := $keys -}}
+{{- $env = append $env (include "chart-lib.connector.secretVariable" (dict "name" $name "secret" $credentials "key" $key) | fromJson) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $env -}}
+{{- end -}}
+
+{{- /*
+Return the variables for the trusted certificates, tracing and the outbound proxy as a JSON list. A chart gets
+only those whose keys are in its values, so a global value does not reach a connector that cannot use it.
+*/}}
+{{- define "chart-lib.connector.sharedVariables" -}}
+{{- $env := list -}}
+{{- $values := .root.Values -}}
+{{- $trusted := include "chart-lib.connector.trustedCertificates" . | fromJson -}}
+{{- if $trusted -}}
+{{- $setting := .settings.trustedCertificates | default dict -}}
+{{- with $setting.env | default (ternary "" "TRUSTED_CERTIFICATES" (not (empty $setting.mountPath))) -}}
+{{- $env = append $env (include "chart-lib.connector.secretVariable" (dict "name" . "secret" $trusted.secretName "key" $trusted.key) | fromJson) -}}
+{{- end -}}
+{{- with $setting.mountPathEnv -}}
+{{- $env = append $env (dict "name" . "value" $setting.mountPath) -}}
+{{- end -}}
+{{- end -}}
+{{- with $values.otel -}}
+{{- with .serviceName -}}
+{{- $env = append $env (dict "name" "OTEL_SERVICE_NAME" "value" (toString .)) -}}
+{{- end -}}
+{{- with .exporterOtlpEndpoint -}}
+{{- $env = append $env (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- $probability := ($values.tracing | default dict).samplingProbability -}}
+{{- if not (or (kindIs "invalid" $probability) (eq (toString $probability) "")) -}}
+{{- $env = append $env (dict "name" "TRACING_SAMPLING_PROBABILITY" "value" (toString $probability)) -}}
+{{- end -}}
+{{- range $name, $key := dict "HTTP_PROXY" "httpProxy" "HTTPS_PROXY" "httpsProxy" "NO_PROXY" "noProxy" -}}
+{{- if hasKey $values $key -}}
+{{- with include "chart-lib.connector.globalValue" (dict "root" $.root "key" $key) -}}
+{{- $env = append $env (dict "name" $name "value" .) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $env -}}
+{{- end -}}
+
+{{- /*
+Return additionalEnv of the values and of global as JSON: the keys variables, configMaps and secrets, each
+a list of lists. A chart may also hold the variables directly in additionalEnv.
+*/}}
+{{- define "chart-lib.connector.additionalEnv" -}}
+{{- $variables := list -}}
+{{- $configMaps := list -}}
+{{- $secrets := list -}}
+{{- range list (.root.Values.global | default dict).additionalEnv .root.Values.additionalEnv -}}
+{{- if kindIs "map" . -}}
+{{- $variables = append $variables .variables -}}
+{{- $configMaps = append $configMaps .configMaps -}}
+{{- $secrets = append $secrets .secrets -}}
+{{- else -}}
+{{- $variables = append $variables . -}}
+{{- end -}}
+{{- end -}}
+{{- dict "variables" $variables "configMaps" $configMaps "secrets" $secrets | toJson -}}
+{{- end -}}
+
+{{- /*
+Return secretRefs and configMapRefs of the values as JSON: env, envFrom, volumes and volumeMounts.
+*/}}
+{{- define "chart-lib.connector.references" -}}
+{{- $env := list -}}
+{{- $envFrom := list -}}
+{{- $volumes := list -}}
+{{- $mounts := list -}}
+{{- $secret := dict "list" "secretRefs" "source" "secretRef" "keySource" "secretKeyRef" "key" "secretKey" "volume" "secret" "volumeName" "secretName" -}}
+{{- $configMap := dict "list" "configMapRefs" "source" "configMapRef" "keySource" "configMapKeyRef" "key" "configMapKey" "volume" "configMap" "volumeName" "name" -}}
+{{- range $kind := list $secret $configMap -}}
+{{- range $ref := index $.root.Values $kind.list -}}
+{{- $name := required (printf "%s needs a name" $kind.list) $ref.name -}}
+{{- if eq (toString $ref.type) "env" -}}
+{{- range $ref.keys -}}
+{{- $key := index . $kind.key -}}
+{{- $env = append $env (dict "name" (.envVar | default $key) "valueFrom" (dict $kind.keySource (dict "name" $name "key" $key))) -}}
+{{- else -}}
+{{- $envFrom = append $envFrom (dict $kind.source (dict "name" $name)) -}}
+{{- end -}}
+{{- else if eq (toString $ref.type) "volume" -}}
+{{- $source := dict $kind.volumeName $name -}}
+{{- $items := list -}}
+{{- range $ref.keys -}}
+{{- $key := index . $kind.key -}}
+{{- $items = append $items (dict "key" $key "path" (.path | default $key)) -}}
+{{- end -}}
+{{- with $items -}}
+{{- $_ := set $source "items" . -}}
+{{- end -}}
+{{- /* The name of a volume takes no dots and at most 63 characters, unlike the name of a Secret. */ -}}
+{{- $volume := printf "%s-%s" (lower $kind.volume) $name | replace "." "-" | trunc 63 | trimSuffix "-" -}}
+{{- $volumes = append $volumes (dict "name" $volume $kind.volume $source) -}}
+{{- $mounts = append $mounts (dict "name" $volume "mountPath" (required (printf "%s %s of type volume needs a mountPath" $kind.list $name) $ref.mountPath) "readOnly" true) -}}
+{{- else -}}
+{{- fail (printf "%s %s needs the type env or volume" $kind.list $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- dict "env" $env "envFrom" $envFrom "volumes" $volumes "volumeMounts" $mounts | toJson -}}
+{{- end -}}
+
+{{- /*
+Return the variables of the connector as a JSON list. A later source overrides an earlier one: the settings of the
+chart, the values with an own key, additionalEnv.variables, env, then the keyed references. Each name is kept
+once, because server-side apply refuses a repeated one.
+*/}}
+{{- define "chart-lib.connector.env" -}}
+{{- $credentials := (include "chart-lib.connector.secretNames" . | fromJson).credentials -}}
+{{- $env := .settings.env | default list -}}
+{{- $env = concat $env (include "chart-lib.connector.databaseVariables" . | fromJsonArray) -}}
+{{- range (.settings.secret | default dict).env -}}
+{{- $env = append $env (include "chart-lib.connector.secretVariable" (dict "name" .name "secret" $credentials "key" .key "optional" .optional) | fromJson) -}}
+{{- end -}}
+{{- $env = concat $env (include "chart-lib.connector.sharedVariables" . | fromJsonArray) -}}
+{{- $additional := include "chart-lib.connector.additionalEnv" . | fromJson -}}
+{{- $env = concat $env (include "chart-lib.connector.list" (dict "root" .root "parts" $additional.variables) | fromJsonArray) -}}
+{{- $env = concat $env (.root.Values.env | default list) (include "chart-lib.connector.references" . | fromJson).env -}}
+{{- $last := dict -}}
+{{- range $index, $variable := $env -}}
+{{- $_ := set $last $variable.name $index -}}
+{{- end -}}
+{{- $kept := list -}}
+{{- range $index, $variable := $env -}}
+{{- if eq $index (index $last $variable.name) -}}
+{{- $kept = append $kept $variable -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $kept -}}
+{{- end -}}
+
+{{- define "chart-lib.connector.envFrom" -}}
+{{- $environment := (include "chart-lib.connector.secretNames" . | fromJson).environment -}}
+{{- $additional := include "chart-lib.connector.additionalEnv" . | fromJson -}}
+{{- with $environment }}
+- secretRef:
+    name: {{ . | quote }}
+{{- end }}
+{{- include "chart-lib.customizations.render.configMapEnv" (dict "parts" $additional.configMaps) }}
+{{- include "chart-lib.customizations.render.secretEnv" (dict "parts" $additional.secrets) }}
+{{- with (include "chart-lib.connector.references" . | fromJson).envFrom }}
+{{ toYaml . }}
+{{- end }}
+{{- end -}}

@@ -1,0 +1,109 @@
+suite: objects beside the Deployment
+templates:
+  - connector.yaml
+set:
+  image.repository: registry.example/connector
+tests:
+  - it: renders only the objects that are always there
+    asserts:
+      - hasDocuments: {count: 3}
+
+  - it: keeps the identity labels out of the selectors
+    set:
+      commonLabels: {team: pki, app.kubernetes.io/name: other}
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value: {app.kubernetes.io/name: example-connector, app.kubernetes.io/instance: RELEASE-NAME}
+        documentSelector: {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: example-connector
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/component: connector
+            otilm.com/connector: example-connector
+            otilm.com/installation: RELEASE-NAME
+            team: pki
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: replaces the fixed sources of the NetworkPolicy
+    set:
+      networkPolicy:
+        enabled: true
+        ingress: [{podSelector: {matchLabels: {app: core}}}]
+        ingressFrom: [{ipBlock: {cidr: 10.0.0.0/8}}]
+        egress: []
+    asserts:
+      - equal: {path: "spec.ingress[0].from", value: [{podSelector: {matchLabels: {app: core}}}, {ipBlock: {cidr: 10.0.0.0/8}}]}
+        documentSelector: &policy {path: kind, value: NetworkPolicy}
+      - equal: {path: spec.policyTypes, value: [Ingress, Egress]}
+        documentSelector: *policy
+      - equal: {path: spec.egress, value: []}
+        documentSelector: *policy
+
+  - it: admits every source when the chart sets none
+    set:
+      settings.networkPolicy.ingressFrom: []
+      networkPolicy.enabled: true
+    asserts:
+      - notExists: {path: "spec.ingress[0].from"}
+        documentSelector: {path: kind, value: NetworkPolicy}
+
+  - it: refuses an egress that is not a list
+    set:
+      networkPolicy: {enabled: true, egress: {to: []}}
+    asserts:
+      - failedTemplate: {errorPattern: "networkPolicy.egress must be null or a list"}
+
+  - it: keeps one pod by default in the PodDisruptionBudget
+    set:
+      podDisruptionBudget: {enabled: true, minAvailable: "", maxUnavailable: ""}
+    asserts:
+      - equal: {path: spec.minAvailable, value: 1}
+        documentSelector: {path: kind, value: PodDisruptionBudget}
+
+  - it: accepts 0 in the PodDisruptionBudget
+    set:
+      podDisruptionBudget: {enabled: true, maxUnavailable: 0}
+    asserts:
+      - equal: {path: spec.maxUnavailable, value: 0}
+        documentSelector: {path: kind, value: PodDisruptionBudget}
+      - notExists: {path: spec.minAvailable}
+        documentSelector: {path: kind, value: PodDisruptionBudget}
+
+  - it: keeps the test pod out of the Service
+    set:
+      curl.image: {registry: registry.example, repository: ilm, name: curl, tag: 1.0.0, pullSecrets: [curl-pull]}
+    asserts:
+      - notExists: {path: 'metadata.labels["app.kubernetes.io/name"]'}
+        documentSelector: &pod {path: kind, value: Pod}
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: test}
+        documentSelector: *pod
+      - equal: {path: spec.imagePullSecrets, value: [{name: curl-pull}]}
+        documentSelector: *pod
+
+  - it: refuses a probe without a path
+    set:
+      probes.liveness.periodSeconds: 5
+    asserts:
+      - failedTemplate: {errorPattern: "probes.liveness needs a path"}
+
+  - it: mounts a Secret with a dot in its name
+    set:
+      secretRefs: [{name: example.tls, type: volume, mountPath: /etc/tls}]
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: secret-example-tls, secret: {secretName: example.tls}}]}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: refuses a reference without a type
+    set:
+      secretRefs: [{name: a}]
+    asserts:
+      - failedTemplate: {errorPattern: "secretRefs a needs the type env or volume"}
+
+  - it: refuses a volume with two sources
+    set:
+      volumes: [{name: a, mountPath: /a, emptyDir: {}, persistentVolumeClaim: {claimName: a}}]
+    asserts:
+      - failedTemplate: {errorPattern: "the volume a takes either emptyDir or persistentVolumeClaim"}

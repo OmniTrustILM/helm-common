@@ -1,0 +1,63 @@
+suite: settings of the chart
+templates:
+  - connector.yaml
+set:
+  image.repository: registry.example/connector
+  curl.image.repository: registry.example/curl
+tests:
+  - it: names the objects and the container
+    set:
+      settings:
+        names: {deployment: old-deployment, service: old-service}
+        containerName: old
+    asserts:
+      - equal: {path: metadata.name, value: old-deployment}
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: "spec.template.spec.containers[0].name", value: old}
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: metadata.name, value: old-service}
+        documentSelector: {path: kind, value: Service}
+      - matchRegex: {path: "spec.containers[0].args[1]", pattern: "^http://old-service:8080/v2/health/readiness$"}
+        documentSelector: {path: kind, value: Pod}
+
+  - it: sets the probe paths, the test path and the token mount
+    set:
+      settings:
+        probePaths: {liveness: /v1, readiness: /v1/ready}
+        testPath: /v1
+        automountServiceAccountToken: false
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].livenessProbe.httpGet.path", value: /v1}
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: "spec.template.spec.containers[0].startupProbe.httpGet.path", value: /v2/health/liveness}
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+        documentSelector: {path: kind, value: Deployment}
+      - matchRegex: {path: "spec.containers[0].args[1]", pattern: ":8080/v1$"}
+        documentSelector: {path: kind, value: Pod}
+
+  - it: puts the variables of the chart first
+    set:
+      settings.env: [{name: PORT, value: "8080"}, {name: LEVEL, value: INFO}]
+      env: [{name: LEVEL, value: DEBUG}]
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].env", value: [{name: PORT, value: "8080"}, {name: LEVEL, value: DEBUG}]}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: refuses an unknown setting
+    set:
+      settings.probePath: /v1
+    asserts:
+      - failedTemplate: {errorPattern: 'unknown connector setting "probePath"'}
+
+  - it: refuses an unknown key in a group of settings
+    set:
+      settings.trustedCertificates.mountPth: /etc/ssl/certs/ca.crt
+    asserts:
+      - failedTemplate: {errorPattern: 'unknown connector setting "trustedCertificates.mountPth"'}
+
+  - it: refuses an unknown database shape
+    set:
+      settings.database.env: odbc
+    asserts:
+      - failedTemplate: {errorPattern: "database.env must be jdbc or fields, got: odbc"}

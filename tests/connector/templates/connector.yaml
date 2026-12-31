@@ -1,0 +1,8 @@
+{{- define "example-connector.settings" -}}
+{{ toYaml .Values.settings }}
+{{- end -}}
+{{- if .Values.settings }}
+{{ include "chart-lib.connector" (list . "example-connector.settings") }}
+{{- else }}
+{{ include "chart-lib.connector" (list .) }}
+{{- end }}

@@ -1,0 +1,80 @@
+suite: registration at the platform
+templates:
+  - connector.yaml
+set:
+  image.repository: registry.example/connector
+  curl.image: {registry: registry.example, repository: ilm, name: curl, tag: 1.0.0}
+release:
+  namespace: ilm
+tests:
+  - it: registers the interface v2 after the install and the upgrade
+    documentSelector: {path: kind, value: Job}
+    set:
+      registration: {platformUrl: "http://core:8080/api/", name: example}
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: "post-install,post-upgrade"}
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - register
+            - http://core:8080/api/v2/connector/register
+            - '{"authType":"none","customAttributes":[],"name":"example","url":"http://RELEASE-NAME-example-connector.ilm.svc.cluster.local:8080","version":"v2"}'
+
+  - it: registers each version under its own name
+    documentSelector: {path: kind, value: Job}
+    set:
+      registration:
+        platformUrl: http://core:8080/api
+        name: example
+        versions: [{version: v1, name: example-v1}, {version: v2}]
+    asserts:
+      - lengthEqual: {path: "spec.template.spec.containers[0].args", count: 4}
+      - matchRegex: {path: "spec.template.spec.containers[0].args[2]", pattern: '"name":"example-v1".*"version":"v1"'}
+      - matchRegex: {path: "spec.template.spec.containers[0].args[3]", pattern: '"name":"example".*"version":"v2"'}
+
+  - it: refuses two versions with one name
+    set:
+      registration: {platformUrl: "http://core", name: example, versions: [{version: v1}, {version: v2}]}
+    asserts:
+      - failedTemplate: {errorPattern: "two versions need two different names"}
+
+  - it: refuses the same version twice
+    set:
+      registration: {platformUrl: "http://core", name: example, versions: [{version: v2}, {version: v2, name: other}]}
+    asserts:
+      - failedTemplate: {errorPattern: "has the version v2 twice"}
+
+  - it: refuses an unknown version
+    set:
+      registration: {platformUrl: "http://core", name: example, versions: [{version: v3}]}
+    asserts:
+      - failedTemplate: {errorPattern: "takes the versions v1 and v2, got: v3"}
+
+  - it: refuses what only the operator supports
+    set:
+      registration: {platformUrl: "http://core", name: example, customAttributes: [{name: a}]}
+    asserts:
+      - failedTemplate: {errorPattern: "registration.customAttributes is supported only by the operator"}
+
+  - it: refuses an authentication type
+    set:
+      registration: {platformUrl: "http://core", name: example, authType: basic}
+    asserts:
+      - failedTemplate: {errorPattern: "authType other than none is supported only by the operator"}
+
+  - it: needs the curl image
+    set:
+      curl: null
+      registration: {platformUrl: "http://core", name: example}
+    asserts:
+      - failedTemplate: {errorPattern: "registration needs curl.image"}
+
+  - it: does not register a connector without replicas
+    set:
+      replicas: 0
+      registration: {platformUrl: "http://core", name: example}
+    asserts:
+      - equal: {path: spec.replicas, value: 0}
+        documentSelector: {path: kind, value: Deployment}
+      - containsDocument: {kind: Job, apiVersion: batch/v1, any: true}
+        not: true
