@@ -179,6 +179,15 @@ tests:
     asserts:
       - equal: {path: spec.template.spec.volumes, value: [{name: ephemeral, emptyDir: {medium: Memory, sizeLimit: 2Mi}}]}
 
+  - it: keeps the size limit of tmp with the global type
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      tmp: {sizeLimit: 64Mi}
+      volumes.ephemeral: {}
+      global.volumes.ephemeral.type: memory
+    asserts:
+      - equal: {path: spec.template.spec.volumes, value: [{name: ephemeral, emptyDir: {medium: Memory, sizeLimit: 64Mi}}]}
+
   - it: does not apply the global type to a temporary volume with a medium
     documentSelector: {path: kind, value: Deployment}
     set:

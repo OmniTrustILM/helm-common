@@ -121,7 +121,7 @@ replaces it.
 {{- end -}}
 {{- if and $values.volumes (kindIs "slice" $values.volumes) -}}
 {{- else if or (hasKey ($emptyDir | default dict) "type") (and $global.type (not (hasKey ($emptyDir | default dict) "medium"))) -}}
-{{- $volume = include "chart-lib.volumes.ephemeral" (dict "volumes" $values.volumes "global" (dict "ephemeral" $global)) | fromYaml -}}
+{{- $volume = include "chart-lib.volumes.ephemeral" (dict "volumes" (dict "ephemeral" $emptyDir) "global" (dict "ephemeral" $global)) | fromYaml -}}
 {{- $_ := set $volume "name" "ephemeral" -}}
 {{- else if kindIs "map" $emptyDir -}}
 {{- $source := dict -}}
