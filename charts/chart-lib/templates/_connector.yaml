@@ -34,7 +34,7 @@ Return the settings of the calling chart as JSON. Settings that are not YAML or 
   "probePaths" (list "liveness" "readiness" "startup")
   "secret" (list "data" "env")
   "trustedCertificates" (list "env" "fixedNames" "mountPath" "mountPathEnv") -}}
-{{- $known := concat (keys $groups) (list "automountServiceAccountToken" "containerName" "env" "legacyValues" "proxy" "testPath") -}}
+{{- $known := concat (keys $groups) (list "automountServiceAccountToken" "containerName" "env" "legacyValues" "proxy" "strategy" "testPath") -}}
 {{- include "chart-lib.connector.refuseUnknown" (list "" $settings $known) -}}
 {{- range $group, $keys := $groups -}}
 {{- include "chart-lib.connector.refuseUnknown" (list (printf "%s." $group) (index $settings $group) $keys) -}}
@@ -114,10 +114,15 @@ Return a value that global sets for all charts of a release, else the value of t
 
 {{- /*
 Return the name of an object: the one in the settings under names, else the full name with the suffix.
+Kubernetes refuses a dot in the name of a Service, but a release name can have one.
 */}}
 {{- define "chart-lib.connector.objectName" -}}
 {{- $names := .context.settings.names | default dict -}}
-{{- index $names .object | default (printf "%s%s" (include "chart-lib.connector.fullname" .context.root) (.suffix | default "")) -}}
+{{- $fullname := include "chart-lib.connector.fullname" .context.root -}}
+{{- if eq .object "service" -}}
+{{- $fullname = replace "." "-" $fullname -}}
+{{- end -}}
+{{- index $names .object | default (printf "%s%s" $fullname (.suffix | default "")) -}}
 {{- end -}}
 
 {{- define "chart-lib.connector.serviceAccountName" -}}

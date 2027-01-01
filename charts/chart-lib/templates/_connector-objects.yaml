@@ -67,7 +67,7 @@ spec:
     - ports:
         {{- range include "chart-lib.connector.servicePorts" . | fromJsonArray }}
         - protocol: {{ .protocol }}
-          port: {{ .targetPort }}
+          port: {{ .targetPort | toJson }}
         {{- end }}
       {{- with $sources }}
       from:
@@ -77,7 +77,7 @@ spec:
     {{- if .ingressFrom }}
     - ports:
         - protocol: {{ .protocol | default "TCP" }}
-          port: {{ .targetPort | default .port }}
+          port: {{ .targetPort | default .port | toJson }}
       from:
         {{- toYaml .ingressFrom | nindent 8 }}
     {{- end }}

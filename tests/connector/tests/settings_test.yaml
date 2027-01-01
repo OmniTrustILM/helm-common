@@ -67,6 +67,37 @@ tests:
         documentSelector: *deployment
       - hasDocuments: {count: 3}
 
+  - it: leaves an empty pull policy to Kubernetes only in a chart with the older values
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      settings.legacyValues: true
+      image.tag: latest
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].imagePullPolicy"}
+
+  - it: sets a pull policy in a chart without the older values
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      settings.testPath: /
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: IfNotPresent}
+
+  - it: takes the update strategy of the chart when the values have none
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      settings.strategy: {type: Recreate}
+      strategy: {}
+    asserts:
+      - equal: {path: spec.strategy, value: {type: Recreate}}
+
+  - it: lets the update strategy of the values win
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      settings.strategy: {type: Recreate}
+      strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 0}}
+    asserts:
+      - equal: {path: spec.strategy, value: {type: RollingUpdate, rollingUpdate: {maxSurge: 0}}}
+
   - it: keeps securityContext and serviceAccount.create in a chart with the older values
     set:
       settings.legacyValues: true

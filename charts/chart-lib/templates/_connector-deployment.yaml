@@ -114,15 +114,16 @@ replaces it.
 {{- $values := .root.Values -}}
 {{- $volume := dict -}}
 {{- $emptyDir := $values.tmp -}}
-{{- if kindIs "map" $values.volumes -}}
-{{- $emptyDir = $values.volumes.ephemeral | default $emptyDir -}}
+{{- $global := dict -}}
+{{- if and (kindIs "map" $values.volumes) (kindIs "map" $values.volumes.ephemeral) -}}
+{{- $emptyDir = $values.volumes.ephemeral | default $emptyDir | default dict -}}
+{{- $global = (($values.global | default dict).volumes | default dict).ephemeral | default dict -}}
 {{- end -}}
 {{- if and $values.volumes (kindIs "slice" $values.volumes) -}}
-{{- else if hasKey ($emptyDir | default dict) "type" -}}
-{{- $global := (($values.global | default dict).volumes | default dict).ephemeral | default dict -}}
-{{- $volume = include "chart-lib.volumes.ephemeral" (dict "volumes" $values.volumes "global" (dict "ephemeral" $global)) | fromYaml -}}
+{{- else if or (hasKey ($emptyDir | default dict) "type") (and $global.type (not (hasKey ($emptyDir | default dict) "medium"))) -}}
+{{- $volume = include "chart-lib.volumes.ephemeral" (dict "volumes" (dict "ephemeral" $emptyDir) "global" (dict "ephemeral" $global)) | fromYaml -}}
 {{- $_ := set $volume "name" "ephemeral" -}}
-{{- else if $emptyDir -}}
+{{- else if kindIs "map" $emptyDir -}}
 {{- $source := dict -}}
 {{- range $key := list "medium" "sizeLimit" -}}
 {{- with index $emptyDir $key -}}
@@ -203,7 +204,7 @@ The labels of podLabels win over all but the selector labels, so a pod keeps the
 {{- $identity := include "chart-lib.connector.identityLabels" . | fromYaml -}}
 labels:
   {{- include "chart-lib.connector.fill" (list $selector $values.podLabels $identity $values.commonLabels) | fromJson | toYaml | nindent 2 }}
-{{- with include "chart-lib.connector.fill" (list (include "chart-lib.connector.checksums" . | fromJson) $values.podAnnotations $values.commonAnnotations) | fromJson }}
+{{- with include "chart-lib.connector.fill" (list $values.podAnnotations (include "chart-lib.connector.checksums" . | fromJson) $values.commonAnnotations) | fromJson }}
 annotations:
   {{- toYaml . | nindent 2 }}
 {{- end }}
@@ -215,7 +216,9 @@ annotations:
 {{- $image := $values.image | default dict -}}
 name: {{ .settings.containerName | default $root.Chart.Name }}
 image: {{ include "chart-lib.connector.image" (dict "root" $root "image" $image) | quote }}
-imagePullPolicy: {{ $image.pullPolicy | default "IfNotPresent" }}
+{{- with $image.pullPolicy | default (ternary "" "IfNotPresent" (not (empty .settings.legacyValues))) }}
+imagePullPolicy: {{ . }}
+{{- end }}
 {{- with $image.command }}
 command:
   {{- include "chart-lib.tplvalues.render" (dict "value" . "context" $root) | nindent 2 }}
@@ -282,7 +285,7 @@ spec:
   {{- with include "chart-lib.connector.replicas" . }}
   replicas: {{ . }}
   {{- end }}
-  {{- with $values.strategy }}
+  {{- with $values.strategy | default .settings.strategy }}
   strategy:
     {{- toYaml . | nindent 4 }}
   {{- end }}
