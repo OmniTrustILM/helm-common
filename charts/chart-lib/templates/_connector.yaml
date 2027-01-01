@@ -114,10 +114,15 @@ Return a value that global sets for all charts of a release, else the value of t
 
 {{- /*
 Return the name of an object: the one in the settings under names, else the full name with the suffix.
+Kubernetes refuses a dot in the name of a Service, but a release name can have one.
 */}}
 {{- define "chart-lib.connector.objectName" -}}
 {{- $names := .context.settings.names | default dict -}}
-{{- index $names .object | default (printf "%s%s" (include "chart-lib.connector.fullname" .context.root) (.suffix | default "")) -}}
+{{- $fullname := include "chart-lib.connector.fullname" .context.root -}}
+{{- if eq .object "service" -}}
+{{- $fullname = replace "." "-" $fullname -}}
+{{- end -}}
+{{- index $names .object | default (printf "%s%s" $fullname (.suffix | default "")) -}}
 {{- end -}}
 
 {{- define "chart-lib.connector.serviceAccountName" -}}
