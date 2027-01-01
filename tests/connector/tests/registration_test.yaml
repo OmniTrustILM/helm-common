@@ -130,3 +130,11 @@ tests:
         documentSelector: {path: kind, value: Deployment}
       - containsDocument: {kind: Job, apiVersion: batch/v1, any: true}
         not: true
+
+  - it: names the Job without a dot, also when a dot is where the name is cut
+    documentSelector: {path: kind, value: Job}
+    set:
+      fullnameOverride: a2345678901234567890123456789012345678901234.example
+      registration: {platformUrl: "http://core", name: example}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: "^a2345678901234567890123456789012345678901234-register-[0-9a-f]{8}$"}

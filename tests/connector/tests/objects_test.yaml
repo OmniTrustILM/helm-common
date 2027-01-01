@@ -149,7 +149,7 @@ tests:
       - equal: {path: spec.imagePullSecrets, value: [{name: "12345"}, {name: "true"}]}
         documentSelector: {path: kind, value: Pod}
 
-  - it: replaces the dots of the release name only in the name of the Service
+  - it: replaces the dots of the release name in the name of the Service
     release: {name: prod.eu, namespace: ilm}
     set:
       curl.image: {registry: registry.example, repository: ilm, name: curl, tag: 1.0.0}
