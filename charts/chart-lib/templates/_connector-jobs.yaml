@@ -118,11 +118,12 @@ spec:
 
 {{- /*
 Register the connector with each install and upgrade. The platform refuses a name, or a URL and version, that it
-already holds with 409, so a repeated run changes nothing. A registration that fails is reported in the log of the
-Job and does not fail the release. The Job is not a hook, because Helm waits for a hook and fails the release when
-its pod cannot start. A Job cannot be changed, so its name has a hash of the revision and the content; the next
-upgrade removes the previous one. The retries end before the default timeout of Helm, 5 minutes, which counts with
---wait-for-jobs. A connector without replicas is not registered, because the platform calls the connector first.
+already holds with 409, so a repeated run changes nothing. The log has its answer, because the name can belong to a
+connector at another address. A registration that fails is reported in the log of the Job and does not fail the
+release. The Job is not a hook, because Helm waits for a hook and fails the release when its pod cannot start. A Job
+cannot be changed, so its name has a hash of the revision and the content; the next upgrade removes the previous one.
+The retries end before the default timeout of Helm, 5 minutes, which counts with --wait-for-jobs. A connector without
+replicas is not registered, because the platform calls the connector first.
 */}}
 {{- define "chart-lib.connector.registrationJob" -}}
 {{- if and .root.Values.registration (ne (include "chart-lib.connector.replicas" .) "0") -}}
@@ -141,7 +142,7 @@ for request in "$@"; do
     status=$(echo "$answer" | tail -n 1)
     case "$status" in
       2??) echo "Registered: $request"; break ;;
-      409) echo "Already registered: $request"; break ;;
+      409) echo "Name or address already registered: $request"; echo "$answer"; break ;;
     esac
     if [ "$(date +%s)" -ge "$deadline" ]; then
       echo "Not registered: $request"
