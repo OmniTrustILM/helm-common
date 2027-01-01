@@ -160,6 +160,8 @@ The values that only charts have:
 
 A chart reads the global proxy and the global trusted certificates only when its own `values.yaml` has the keys `httpProxy`, `httpsProxy`, `noProxy` or `trusted`. The setting `proxy` stands for the three keys of the proxy.
 
+With `global.trusted.platformSecret: true`, a chart with the setting `trustedCertificates.fixedNames` reads the Secret `trusted-certificates`, key `ca.crt`, also when neither `global.trusted.certificates` nor its own `trusted` values are set. The `ilm` chart creates this Secret and sets the value. The connector chart does not know the content, so a change of certificates that are set only under `core` does not restart the connector.
+
 ### A chart with its own workload
 
 The library renders only a Deployment. A chart that needs another workload, such as a StatefulSet, keeps its own template for the workload, and for every other object that the library does not render as needed. For the rest, it includes single templates of the library instead of `chart-lib.connector`. This example shows only the parts that come from the library:

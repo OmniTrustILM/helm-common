@@ -61,6 +61,99 @@ tests:
       - equal: {path: "spec.template.spec.containers[0].volumeMounts[0].subPath", value: bundle.pem}
         documentSelector: {path: kind, value: Deployment}
 
+  - it: reads the shared Secret of the platform with fixed names
+    set:
+      settings.trustedCertificates: {fixedNames: true, mountPath: /etc/ssl/certs/ca.crt, env: TRUSTED_CERTIFICATES}
+      trusted.certificates: ""
+      global.trusted.platformSecret: true
+    asserts:
+      - containsDocument: {kind: Secret, apiVersion: v1, any: true}
+        not: true
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: TRUSTED_CERTIFICATES, valueFrom: {secretKeyRef: {name: trusted-certificates, key: ca.crt}}}]
+        documentSelector: {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.spec.volumes
+          value: [{name: trusted-certificates-volume, secret: {secretName: trusted-certificates, defaultMode: 420}}]
+        documentSelector: {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value: [{name: trusted-certificates-volume, mountPath: /etc/ssl/certs/ca.crt, subPath: ca.crt, readOnly: true}]
+        documentSelector: {path: kind, value: Deployment}
+      - notExists: {path: 'spec.template.metadata.annotations["checksum/trusted-certificates"]'}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: prefers the global certificates to the shared Secret of the platform
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted.certificates: local
+      global.trusted: {certificates: shared, platformSecret: true}
+    asserts:
+      - equal: {path: data, value: {ca.crt: bG9jYWw=}}
+        documentSelector: {path: metadata.name, value: trusted-certificates-example-connector}
+      - equal: {path: "spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name", value: trusted-certificates}
+        documentSelector: {path: kind, value: Deployment}
+      - exists: {path: 'spec.template.metadata.annotations["checksum/trusted-certificates"]'}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: prefers its own certificates to the shared Secret of the platform
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted.certificates: local
+      global.trusted.platformSecret: true
+    asserts:
+      - equal: {path: data, value: {ca.crt: bG9jYWw=}}
+        documentSelector: {path: metadata.name, value: trusted-certificates-example-connector}
+      - equal: {path: "spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name", value: trusted-certificates-example-connector}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: prefers an existing Secret to the shared Secret of the platform
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted: {certificates: "", existingSecret: {name: company-ca, key: bundle.pem}}
+      global.trusted.platformSecret: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef
+          value: {name: company-ca, key: bundle.pem}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: ignores the shared Secret of the platform without fixed names
+    set:
+      trusted.certificates: ""
+      global.trusted.platformSecret: true
+    asserts: &noTrustedCertificates
+      - notExists: {path: "spec.template.spec.containers[0].env"}
+        documentSelector: {path: kind, value: Deployment}
+
+  - it: ignores the shared Secret of the platform in a chart without the value
+    set:
+      settings.trustedCertificates.fixedNames: true
+      global.trusted.platformSecret: true
+    asserts: *noTrustedCertificates
+
+  - it: reads no Secret when the platform has none
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted.certificates: ""
+      global.trusted.platformSecret: false
+    asserts: *noTrustedCertificates
+
+  - it: reads no Secret when the value for the platform is null
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted.certificates: ""
+      global.trusted.platformSecret: null
+    asserts: *noTrustedCertificates
+
+  - it: reads no Secret when the global trusted values are null
+    set:
+      settings.trustedCertificates.fixedNames: true
+      trusted.certificates: ""
+      global.trusted: null
+    asserts: *noTrustedCertificates
+
   - it: refuses the Secret of the chart as existing Secret
     set:
       settings.trustedCertificates.fixedNames: true
