@@ -12,11 +12,7 @@ tests:
     set:
       registration: {platformUrl: "http://core:8080/api/", name: example}
     asserts:
-      - equal:
-          path: metadata.annotations
-          value:
-            argocd.argoproj.io/compare-options: IgnoreExtraneous
-            argocd.argoproj.io/ignore-healthcheck: "true"
+      - notExists: {path: metadata.annotations}
       - matchRegex: {path: metadata.name, pattern: "^RELEASE-NAME-example-connector-register-[0-9a-f]{8}$"}
       - equal:
           path: spec.template.spec.containers[0].args
